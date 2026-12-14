@@ -46,14 +46,15 @@ def test_merge_upserts_by_id_with_version_guard():
     assert "ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `modified_time` DESC)" in stmt
     assert "ON T.`id` = S.`id`" in stmt
     assert (
-        "WHEN MATCHED AND (T.`modified_time` IS NULL OR S.`modified_time` IS NULL OR S.`modified_time` > T.`modified_time` "
+        "WHEN MATCHED AND (T.`modified_time` IS NULL OR S.`modified_time` IS NULL OR S.`modified_time` > "
+        "T.`modified_time` "
         "OR (S.`modified_time` = T.`modified_time` AND TRUE)) THEN UPDATE SET"
     ) in stmt  # PARENT has no _deleted_at column -> plain ">=" semantics
     update_set = stmt.split("THEN UPDATE SET", 1)[1].split("WHEN NOT MATCHED", 1)[0]
     assert "`name` = S.`name`" in update_set and "`id` = S.`id`" not in update_set  # key is never updated
     assert (
-        "WHEN NOT MATCHED BY TARGET THEN INSERT (`id`, `name`, `modified_time`, `_synced_at`, `_is_deleted`) VALUES (S.`id`, S.`name`"
-        in stmt
+        "WHEN NOT MATCHED BY TARGET THEN INSERT (`id`, `name`, `modified_time`, `_synced_at`, `_is_deleted`) VALUES "
+        "(S.`id`, S.`name`" in stmt
     )
 
 
@@ -61,8 +62,8 @@ def test_same_version_replay_cannot_revive_soft_deleted_row():
     cols = ["id", "modified_time", "_synced_at", "_is_deleted", "_deleted_at"]
     stmt = norm(sql.merge_upsert_sql(T, S, cols, "id", "modified_time"))
     assert (
-        "S.`modified_time` = T.`modified_time` AND (T._is_deleted IS NOT TRUE OR T._deleted_at IS NULL OR S._synced_at > T._deleted_at)"
-        in stmt
+        "S.`modified_time` = T.`modified_time` AND (T._is_deleted IS NOT TRUE OR T._deleted_at IS NULL OR S._synced_at "
+        "> T._deleted_at)" in stmt
     )
 
 
@@ -75,8 +76,8 @@ def test_child_reconciliation_only_touches_refetched_parents():
     stmt = norm(sql.soft_delete_removed_children_sql("`p.d.c`", "`p.s.c`", "`p.s.p`", "modified_time"))
     # The parent's new version is stamped on the deleted row, so an older replay cannot revive it.
     assert (
-        "SET _is_deleted = TRUE, _deleted_at = @run_ts, _run_id = @run_id, _parent_modified_time = COALESCE(P.version, T._parent_modified_time)"
-        in stmt
+        "SET _is_deleted = TRUE, _deleted_at = @run_ts, _run_id = @run_id, _parent_modified_time = COALESCE(P.version, "
+        "T._parent_modified_time)" in stmt
     )
     assert "FROM (SELECT id, MAX(`modified_time`) AS version FROM `p.s.p` GROUP BY id) AS P" in stmt
     assert "WHERE T.`parent_id` = P.id AND T._is_deleted IS NOT TRUE" in stmt
@@ -104,8 +105,8 @@ def test_transaction_wraps_statements_and_reraises():
     assert script.startswith("BEGIN\nBEGIN TRANSACTION;")
     assert "SELECT 1;\n\nSELECT 2;" in script
     assert (
-        "COMMIT TRANSACTION;\nEXCEPTION WHEN ERROR THEN\n  ROLLBACK TRANSACTION;\n  RAISE USING MESSAGE = @@error.message;\nEND;"
-        in script
+        "COMMIT TRANSACTION;\nEXCEPTION WHEN ERROR THEN\n  ROLLBACK TRANSACTION;\n  RAISE USING MESSAGE = "
+        "@@error.message;\nEND;" in script
     )
 
 

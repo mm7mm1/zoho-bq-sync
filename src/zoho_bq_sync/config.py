@@ -148,7 +148,8 @@ def load_zoho_settings(env: Mapping[str, str]) -> ZohoSettings:
     if missing:
         raise ConfigError(
             f"Zoho OAuth credentials missing: {', '.join(missing)} "
-            "(set ZOHO_OAUTH_JSON_FILE / ZOHO_OAUTH_JSON_SECRET or ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN)"
+            "(set ZOHO_OAUTH_JSON_FILE / ZOHO_OAUTH_JSON_SECRET or ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, "
+            "ZOHO_REFRESH_TOKEN)"
         )
 
     accounts_url = (env.get("ZOHO_ACCOUNTS_URL") or oauth.get("accounts_url") or default_accounts).rstrip("/")

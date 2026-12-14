@@ -136,7 +136,10 @@ class BigQueryWarehouse:
 
     def widen_columns(self, table: str, changes: Sequence[tuple[str, str, str]]) -> None:
         for column, old_type, new_type in changes:
-            ddl = f"ALTER TABLE {self._ref(table)} ALTER COLUMN {sql.q(column)} SET DATA TYPE {assert_safe_identifier(new_type)}"
+            ddl = (
+                f"ALTER TABLE {self._ref(table)} ALTER COLUMN {sql.q(column)} "
+                f"SET DATA TYPE {assert_safe_identifier(new_type)}"
+            )
             self.client.query(ddl, job_config=bigquery.QueryJobConfig(labels=LABELS)).result()
             log_event(logger, "bq_column_widened", table=table, column=column, from_type=old_type, to_type=new_type)
 

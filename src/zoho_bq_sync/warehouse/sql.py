@@ -125,7 +125,8 @@ def cascade_child_deletions_sql(child_target: str, deleted_staging: str, parent_
         f"SET _is_deleted = TRUE, _deleted_at = COALESCE(D.deleted_time, @run_ts), _run_id = @run_id\n"
         f"FROM {_deleted_source(deleted_staging)} AS D\n"
         f"WHERE T.{q(parent_key)} = D.id AND T._is_deleted IS NOT TRUE\n"
-        f"  AND (T._parent_modified_time IS NULL OR D.deleted_time IS NULL OR T._parent_modified_time <= D.deleted_time)"
+        "  AND (T._parent_modified_time IS NULL OR D.deleted_time IS NULL OR T._parent_modified_time <= "
+        "D.deleted_time)"
     )
 
 
@@ -144,8 +145,10 @@ def upsert_state_sql(state_table: str) -> str:
         f"    last_run_id = S.last_run_id,\n"
         f"    updated_at = S.updated_at\n"
         f"WHEN NOT MATCHED THEN\n"
-        f"  INSERT (module, table_name, last_modified_time, last_deleted_check, last_full_sync_at, last_run_id, updated_at)\n"
-        f"  VALUES (S.module, S.table_name, S.last_modified_time, S.last_deleted_check, S.last_full_sync_at, S.last_run_id, S.updated_at)"
+        "  INSERT (module, table_name, last_modified_time, last_deleted_check, last_full_sync_at, last_run_id, "
+        "updated_at)\n"
+        "  VALUES (S.module, S.table_name, S.last_modified_time, S.last_deleted_check, S.last_full_sync_at, "
+        "S.last_run_id, S.updated_at)"
     )
 
 
