@@ -8,8 +8,9 @@ calling the fields API with that name returns the subform's own fields.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 from ..errors import ConfigError, ZohoApiError
 from .client import ZohoClient
@@ -28,7 +29,7 @@ class ZohoModule:
     module_id: str | None = None
 
     @classmethod
-    def from_api(cls, data: dict[str, Any]) -> "ZohoModule":
+    def from_api(cls, data: dict[str, Any]) -> ZohoModule:
         return cls(
             api_name=str(data["api_name"]),
             plural_label=str(data.get("plural_label") or data.get("module_name") or data["api_name"]),
@@ -55,7 +56,7 @@ class ZohoField:
     decimal_place: int | None = None
 
     @classmethod
-    def from_api(cls, data: dict[str, Any]) -> "ZohoField":
+    def from_api(cls, data: dict[str, Any]) -> ZohoField:
         data_type = str(data.get("data_type") or "")
         formula = data.get("formula") if isinstance(data.get("formula"), dict) else {}
         rollup = data.get("rollup_summary") if isinstance(data.get("rollup_summary"), dict) else {}

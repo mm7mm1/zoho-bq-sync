@@ -9,7 +9,13 @@ from zoho_bq_sync.zoho.metadata import MetadataClient, ZohoField, ZohoModule, se
 MODULES = {
     "modules": [
         {"api_name": "Leads", "generated_type": "default", "api_supported": True, "plural_label": "Leads", "id": "1"},
-        {"api_name": "Wedding_Bookings", "generated_type": "custom", "api_supported": True, "plural_label": "Wedding Bookings", "id": "2"},
+        {
+            "api_name": "Wedding_Bookings",
+            "generated_type": "custom",
+            "api_supported": True,
+            "plural_label": "Wedding Bookings",
+            "id": "2",
+        },
         {"api_name": "Booked_Services", "generated_type": "subform", "api_supported": True, "id": "3"},
         {"api_name": "Contacts_X_Deals", "generated_type": "linking", "api_supported": True, "id": "4"},
         {"api_name": "Visits", "generated_type": "default", "api_supported": False, "id": "5"},
@@ -18,16 +24,36 @@ MODULES = {
 FIELDS = {
     "fields": [
         {"api_name": "Name", "data_type": "text", "json_type": "string", "id": "100", "field_label": "Booking Name"},
-        {"api_name": "Booked_Services", "data_type": "subform", "json_type": "jsonarray", "id": "101", "associated_module": {"module": "Booked_Services", "id": "3"}},
-        {"api_name": "Margin", "data_type": "formula", "json_type": "double", "id": "102", "formula": {"return_type": "currency"}},
-        {"api_name": "Apostille_Deadline", "data_type": "date", "json_type": "string", "id": "103", "custom_field": True},
+        {
+            "api_name": "Booked_Services",
+            "data_type": "subform",
+            "json_type": "jsonarray",
+            "id": "101",
+            "associated_module": {"module": "Booked_Services", "id": "3"},
+        },
+        {
+            "api_name": "Margin",
+            "data_type": "formula",
+            "json_type": "double",
+            "id": "102",
+            "formula": {"return_type": "currency"},
+        },
+        {
+            "api_name": "Apostille_Deadline",
+            "data_type": "date",
+            "json_type": "string",
+            "id": "103",
+            "custom_field": True,
+        },
     ]
 }
 
 
 def metadata_client(responses):
     session = FakeSession(responses)
-    return MetadataClient(ZohoClient(StaticAuth(), "https://www.zohoapis.com", session=session, sleep=lambda s: None)), session
+    return MetadataClient(
+        ZohoClient(StaticAuth(), "https://www.zohoapis.com", session=session, sleep=lambda s: None)
+    ), session
 
 
 def test_list_modules_and_default_selection_excludes_non_record_modules():

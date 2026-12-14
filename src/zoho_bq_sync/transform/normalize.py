@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Iterable
+from datetime import UTC, datetime
+from typing import Any
 
 from ..errors import CoercionError
 from ..schema.builder import CHILD_VERSION_COLUMN, PARENT_FK
@@ -19,7 +20,7 @@ class RunContext:
 
     @property
     def run_ts_iso(self) -> str:
-        return self.run_ts.astimezone(timezone.utc).isoformat()
+        return self.run_ts.astimezone(UTC).isoformat()
 
 
 def _project(value: Any, kind: str) -> Any:
@@ -36,7 +37,9 @@ def _fill_columns(row: dict[str, Any], source: dict[str, Any], spec: TableSpec, 
         try:
             row[column.name] = coerce_value(raw, column)
         except CoercionError as exc:
-            raise CoercionError(f"{where} field {column.source} -> {spec.name}.{column.name} ({column.type}): {exc}") from None
+            raise CoercionError(
+                f"{where} field {column.source} -> {spec.name}.{column.name} ({column.type}): {exc}"
+            ) from None
 
 
 def _meta(row: dict[str, Any], spec: TableSpec, ctx: RunContext, raw: dict[str, Any] | None) -> None:
@@ -75,7 +78,9 @@ def to_child_rows(
     if items is None:
         return []
     if not isinstance(items, list):
-        raise CoercionError(f"{spec.zoho_module}: subform {spec.subform_field} of record {record.get('id')} is not a list")
+        raise CoercionError(
+            f"{spec.zoho_module}: subform {spec.subform_field} of record {record.get('id')} is not a list"
+        )
     parent_id = str(record["id"])
     rows: list[dict[str, Any]] = []
     for index, item in enumerate(items):

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -8,7 +8,7 @@ from zoho_bq_sync.sync.extract import extract_module, split_field_chunks
 from zoho_bq_sync.zoho.client import ZohoClient
 from zoho_bq_sync.zoho.records import RecordsClient, format_zoho_datetime
 
-UTC = timezone.utc
+UTC = UTC
 DATE = {"Date": "Tue, 17 Nov 2026 10:00:00 GMT"}
 
 
@@ -16,7 +16,10 @@ def page(ids, more, token=None, start_minute=0):
     info = {"more_records": more, "per_page": 200}
     if token:
         info["next_page_token"] = token
-    data = [{"id": str(i), "Modified_Time": f"2026-11-17T09:{(start_minute + n) % 60:02d}:00+00:00"} for n, i in enumerate(ids)]
+    data = [
+        {"id": str(i), "Modified_Time": f"2026-11-17T09:{(start_minute + n) % 60:02d}:00+00:00"}
+        for n, i in enumerate(ids)
+    ]
     return FakeResponse(200, {"data": data, "info": info}, DATE)
 
 
@@ -40,7 +43,10 @@ def test_pages_until_more_records_false_with_incremental_header():
 
 
 def test_switches_to_page_token_beyond_2000_records():
-    responses = [page([p], True, token=f"tok{p}") for p in range(1, 11)] + [page([11], True, token="tok11"), page([12], False)]
+    responses = [page([p], True, token=f"tok{p}") for p in range(1, 11)] + [
+        page([11], True, token="tok11"),
+        page([12], False),
+    ]
     rc, session = records_client(responses)
     pages = list(rc.iter_pages("Leads", ["Modified_Time"]))
 
@@ -87,11 +93,21 @@ class ChunkSource:
     def iter_pages(self, module, fields, **kw):
         from zoho_bq_sync.zoho.records import RecordPage
 
-        yield RecordPage([{"id": "1", "Modified_Time": "2026-11-17T09:00:00+00:00", "F0": "a"}], datetime(2026, 11, 17, 10, tzinfo=UTC), 1)
+        yield RecordPage(
+            [{"id": "1", "Modified_Time": "2026-11-17T09:00:00+00:00", "F0": "a"}],
+            datetime(2026, 11, 17, 10, tzinfo=UTC),
+            1,
+        )
 
     def fetch_by_ids(self, module, ids, fields):
         self.by_ids_calls.append(list(fields))
-        return [{"id": "1", "Modified_Time": "2026-11-17T09:30:00+00:00", **{f: f"v-{f}" for f in fields if f != "Modified_Time"}}]
+        return [
+            {
+                "id": "1",
+                "Modified_Time": "2026-11-17T09:30:00+00:00",
+                **{f: f"v-{f}" for f in fields if f != "Modified_Time"},
+            }
+        ]
 
     def get_record(self, module, record_id):
         raise AssertionError("list strategy must not fetch single records")
@@ -109,7 +125,11 @@ def test_extra_field_chunks_merged_by_id_keeping_first_version():
 
 
 def test_by_ids_requests_are_chunked_by_100():
-    responses = [FakeResponse(200, {"data": []}, DATE), FakeResponse(200, {"data": []}, DATE), FakeResponse(200, {"data": []}, DATE)]
+    responses = [
+        FakeResponse(200, {"data": []}, DATE),
+        FakeResponse(200, {"data": []}, DATE),
+        FakeResponse(200, {"data": []}, DATE),
+    ]
     rc, session = records_client(responses)
     rc.fetch_by_ids("Leads", [str(i) for i in range(250)], ["Modified_Time", "Email"])
     assert [len(c["params"]["ids"].split(",")) for c in session.calls] == [100, 100, 50]
@@ -133,8 +153,22 @@ def test_until_stops_paging_early():
 def test_deleted_records_paginate_and_filter():
     since = datetime(2026, 11, 17, 8, 0, tzinfo=UTC)
     responses = [
-        FakeResponse(200, {"data": [{"id": "9", "deleted_time": "2026-11-17T08:30:00+00:00", "type": "recycle"}], "info": {"more_records": True}}, DATE),
-        FakeResponse(200, {"data": [{"id": "7", "deleted_time": "2026-11-16T08:30:00+00:00", "type": "permanent"}], "info": {"more_records": False}}, DATE),
+        FakeResponse(
+            200,
+            {
+                "data": [{"id": "9", "deleted_time": "2026-11-17T08:30:00+00:00", "type": "recycle"}],
+                "info": {"more_records": True},
+            },
+            DATE,
+        ),
+        FakeResponse(
+            200,
+            {
+                "data": [{"id": "7", "deleted_time": "2026-11-16T08:30:00+00:00", "type": "permanent"}],
+                "info": {"more_records": False},
+            },
+            DATE,
+        ),
     ]
     rc, session = records_client(responses)
     items, server_time = rc.list_deleted("Leads", since)

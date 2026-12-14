@@ -6,7 +6,12 @@ from zoho_bq_sync.config import load_settings
 from zoho_bq_sync.demo.synthetic import NAME_PREFIX, PARENT_FIELDS, SUBFORM, SUBFORM_FIELDS, generate_bookings
 from zoho_bq_sync.errors import ConfigError
 
-BASE = {"GCP_PROJECT": "demo-proj", "ZOHO_CLIENT_ID": "id", "ZOHO_CLIENT_SECRET": "secret", "ZOHO_REFRESH_TOKEN": "refresh"}
+BASE = {
+    "GCP_PROJECT": "demo-proj",
+    "ZOHO_CLIENT_ID": "id",
+    "ZOHO_CLIENT_SECRET": "secret",
+    "ZOHO_REFRESH_TOKEN": "refresh",
+}
 
 
 def test_defaults_and_data_center_mapping():
@@ -19,9 +24,22 @@ def test_defaults_and_data_center_mapping():
 
 def test_oauth_json_secret_file(tmp_path):
     secret = tmp_path / "oauth.json"
-    secret.write_text(json.dumps({"client_id": "cid", "client_secret": "cs", "refresh_token": "rt", "api_domain": "https://developer.zohoapis.com"}))
+    secret.write_text(
+        json.dumps(
+            {
+                "client_id": "cid",
+                "client_secret": "cs",
+                "refresh_token": "rt",
+                "api_domain": "https://developer.zohoapis.com",
+            }
+        )
+    )
     s = load_settings({"GCP_PROJECT": "p", "ZOHO_OAUTH_JSON_FILE": str(secret)})
-    assert s.zoho.client_id == "cid" and s.zoho.refresh_token == "rt" and s.zoho.api_domain == "https://developer.zohoapis.com"
+    assert (
+        s.zoho.client_id == "cid"
+        and s.zoho.refresh_token == "rt"
+        and s.zoho.api_domain == "https://developer.zohoapis.com"
+    )
 
 
 def test_eu_developer_org_uses_dedicated_host():
@@ -30,7 +48,13 @@ def test_eu_developer_org_uses_dedicated_host():
 
 
 def test_overrides_and_validation():
-    s = load_settings({**BASE, "TABLE_NAME_OVERRIDES": "Booked_Services=wedding_bookings_services", "ZOHO_MODULES": "Wedding_Bookings, Contacts"})
+    s = load_settings(
+        {
+            **BASE,
+            "TABLE_NAME_OVERRIDES": "Booked_Services=wedding_bookings_services",
+            "ZOHO_MODULES": "Wedding_Bookings, Contacts",
+        }
+    )
     assert s.sync.table_name_overrides == {"Booked_Services": "wedding_bookings_services"}
     assert s.sync.modules == ("Wedding_Bookings", "Contacts")
     with pytest.raises(ConfigError):

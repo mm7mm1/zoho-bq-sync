@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not (os.getenv("RUN_LIVE_TESTS") == "1" and os.getenv("BQ_TEST_PROJECT")), reason="live tests disabled"),
+    pytest.mark.skipif(
+        not (os.getenv("RUN_LIVE_TESTS") == "1" and os.getenv("BQ_TEST_PROJECT")), reason="live tests disabled"
+    ),
 ]
 
 from zoho_bq_sync.config import BigQuerySettings  # noqa: E402
@@ -24,14 +26,18 @@ from zoho_bq_sync.transform.normalize import RunContext, to_child_rows, to_paren
 from zoho_bq_sync.warehouse.base import ApplyBatch, ChildBatch, SyncState  # noqa: E402
 from zoho_bq_sync.zoho.metadata import ZohoField  # noqa: E402
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def f(api, dt, fid, **kw):
     return ZohoField(api_name=api, data_type=dt, field_id=fid, **kw)
 
 
-FIELDS = [f("Name", "text", "1"), f("Modified_Time", "datetime", "2"), f("Booked_Services", "subform", "3", associated_module="Booked_Services")]
+FIELDS = [
+    f("Name", "text", "1"),
+    f("Modified_Time", "datetime", "2"),
+    f("Booked_Services", "subform", "3", associated_module="Booked_Services"),
+]
 SUB = {"Booked_Services": [f("Service_Name", "text", "10"), f("Unit_Price", "currency", "11")]}
 
 
@@ -61,7 +67,11 @@ def _apply(wh, plan, records, run_no, *, deleted=(), checkpoint=None, mode="incr
     ts = datetime(2026, 11, 17, 10, tzinfo=UTC) + timedelta(minutes=run_no)
     ctx = RunContext(f"r20261117T10000{run_no}Z_it", ts)
     parent_rows = [to_parent_row(r, plan.parent, ctx, ["Booked_Services"]) for r in records]
-    child_rows = [row for r, p in zip(records, parent_rows) for row in to_child_rows(r, plan.children[0], ctx, p["modified_time"])]
+    child_rows = [
+        row
+        for r, p in zip(records, parent_rows, strict=True)
+        for row in to_child_rows(r, plan.children[0], ctx, p["modified_time"])
+    ]
     return wh.apply_batch(
         ApplyBatch(
             module="Wedding_Bookings",
@@ -93,7 +103,10 @@ def test_merge_transaction_child_reconciliation_and_deletes(warehouse):
         "id": "1",
         "Name": "WB-SYN-IT",
         "Modified_Time": "2026-11-17T09:00:00+00:00",
-        "Booked_Services": [{"id": "s1", "Service_Name": "Venue", "Unit_Price": 900}, {"id": "s2", "Service_Name": "Photo", "Unit_Price": 700.5}],
+        "Booked_Services": [
+            {"id": "s1", "Service_Name": "Venue", "Unit_Price": 900},
+            {"id": "s2", "Service_Name": "Photo", "Unit_Price": 700.5},
+        ],
     }
     _apply(warehouse, plan, [rec], 1)
     assert set(_rows(warehouse, "wedding_bookings_booked_services")) == {"s1", "s2"}
@@ -110,7 +123,13 @@ def test_merge_transaction_child_reconciliation_and_deletes(warehouse):
     assert _rows(warehouse, "wedding_bookings")["1"]["name"] == "WB-SYN-IT"
     assert _rows(warehouse, "wedding_bookings_booked_services")["s2"]["_is_deleted"] is True
 
-    _apply(warehouse, plan, [], 5, deleted=[{"id": "1", "deleted_time": "2026-11-17T09:10:00+00:00", "deleted_type": "recycle"}])
+    _apply(
+        warehouse,
+        plan,
+        [],
+        5,
+        deleted=[{"id": "1", "deleted_time": "2026-11-17T09:10:00+00:00", "deleted_type": "recycle"}],
+    )
     assert _rows(warehouse, "wedding_bookings")["1"]["_is_deleted"] is True
     assert _rows(warehouse, "wedding_bookings_booked_services")["s1"]["_is_deleted"] is True
     assert warehouse.load_state("Wedding_Bookings").last_modified_time is not None

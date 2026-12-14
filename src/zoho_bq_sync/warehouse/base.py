@@ -6,9 +6,10 @@ in-memory implementation while the BigQuery implementation owns SQL and jobs.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol, Sequence
+from typing import Any, Protocol
 
 from ..schema.evolution import ExistingColumn
 from ..schema.model import REQUIRED, STRING, TIMESTAMP, Column, TableSpec

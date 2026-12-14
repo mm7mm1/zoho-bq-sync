@@ -9,9 +9,10 @@ from __future__ import annotations
 import logging
 import random
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Protocol
 
 import requests
 
@@ -71,7 +72,9 @@ class ZohoClient:
         self.credits_remaining: int | None = None
 
     # -- public verbs -----------------------------------------------------------------
-    def get(self, path: str, params: Mapping[str, Any] | None = None, headers: Mapping[str, str] | None = None) -> ZohoResponse:
+    def get(
+        self, path: str, params: Mapping[str, Any] | None = None, headers: Mapping[str, str] | None = None
+    ) -> ZohoResponse:
         return self.request("GET", path, params=params, headers=headers)
 
     def post(self, path: str, json: Any) -> ZohoResponse:
@@ -175,7 +178,15 @@ class ZohoClient:
     def _backoff(self, attempt: int, path: str, *, reason: str, delay: float | None = None) -> None:
         wait = delay if delay is not None else backoff_delay(attempt, self._backoff_base, self._backoff_max, self._rng)
         wait = min(wait, self._backoff_max)
-        log_event(logger, "zoho_retry", logging.WARNING, path=path, attempt=attempt + 1, wait_seconds=round(wait, 2), reason=reason)
+        log_event(
+            logger,
+            "zoho_retry",
+            logging.WARNING,
+            path=path,
+            attempt=attempt + 1,
+            wait_seconds=round(wait, 2),
+            reason=reason,
+        )
         self._sleep(wait)
 
     def _track_credits(self, headers: Mapping[str, str]) -> None:

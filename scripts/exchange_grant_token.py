@@ -42,12 +42,19 @@ def main() -> int:
     accounts_url, default_api = DATA_CENTERS[args.dc]
     response = requests.post(
         f"{accounts_url}/oauth/v2/token",
-        data={"grant_type": "authorization_code", "client_id": client_id, "client_secret": client_secret, "code": args.code},
+        data={
+            "grant_type": "authorization_code",
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "code": args.code,
+        },
         timeout=30,
     )
     body = response.json() if response.content else {}
     if "refresh_token" not in body:
-        print(f"Token exchange failed: HTTP {response.status_code} error={body.get('error', 'unknown')}", file=sys.stderr)
+        print(
+            f"Token exchange failed: HTTP {response.status_code} error={body.get('error', 'unknown')}", file=sys.stderr
+        )
         return 1
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

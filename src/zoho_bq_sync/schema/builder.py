@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
+from ..zoho.metadata import ZohoField
+from ..zoho.records import MODIFIED_TIME
 from .model import BOOL, INT64, REQUIRED, STRING, TIMESTAMP, Column, Kind, ModulePlan, TableSpec
 from .naming import NameAllocator, assert_safe_identifier, normalize_identifier
 from .type_mapping import DETAIL_ONLY_TYPES, map_field
-from ..zoho.metadata import ZohoField
-from ..zoho.records import MODIFIED_TIME
 
 PARENT_FK = "parent_id"
 CHILD_VERSION_COLUMN = "_parent_modified_time"
@@ -98,7 +98,9 @@ def table_name_for_module(module: str, overrides: Mapping[str, str]) -> str:
 
 
 def table_name_for_subform(parent_table: str, subform_field: str, overrides: Mapping[str, str]) -> str:
-    return assert_safe_identifier(overrides.get(subform_field) or f"{parent_table}_{normalize_identifier(subform_field)}")
+    return assert_safe_identifier(
+        overrides.get(subform_field) or f"{parent_table}_{normalize_identifier(subform_field)}"
+    )
 
 
 def build_module_plan(

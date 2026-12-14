@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Iterator, Sequence
+from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import quote
 
 from ..errors import ZohoApiError
@@ -36,8 +37,8 @@ _SAFE_ID = re.compile(r"^[0-9A-Za-z_-]+$")
 def format_zoho_datetime(value: datetime) -> str:
     """ISO 8601 with an explicit offset, as Zoho expects in If-Modified-Since."""
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).replace(microsecond=0).isoformat()
 
 
 def parse_zoho_datetime(value: Any) -> datetime | None:
@@ -48,8 +49,8 @@ def parse_zoho_datetime(value: Any) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _module_path(module: str) -> str:
@@ -154,7 +155,9 @@ class RecordsClient:
         first_server_time: datetime | None = None
         page = 1
         while True:
-            response = self._client.get(path, params={"type": "all", "page": page, "per_page": self.per_page}, headers=headers)
+            response = self._client.get(
+                path, params={"type": "all", "page": page, "per_page": self.per_page}, headers=headers
+            )
             if first_server_time is None:
                 first_server_time = response.server_time
             if response.body is None:

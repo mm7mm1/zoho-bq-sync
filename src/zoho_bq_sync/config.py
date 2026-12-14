@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Mapping
 
 from .errors import ConfigError
 from .secrets import resolve_json_secret, resolve_secret
@@ -140,11 +140,16 @@ def load_zoho_settings(env: Mapping[str, str]) -> ZohoSettings:
     client_id = env.get("ZOHO_CLIENT_ID") or oauth.get("client_id")
     client_secret = resolve_secret(env, "ZOHO_CLIENT_SECRET", required=False) or oauth.get("client_secret")
     refresh_token = resolve_secret(env, "ZOHO_REFRESH_TOKEN", required=False) or oauth.get("refresh_token")
-    missing = [n for n, v in (("client_id", client_id), ("client_secret", client_secret), ("refresh_token", refresh_token)) if not v]
+    missing = [
+        n
+        for n, v in (("client_id", client_id), ("client_secret", client_secret), ("refresh_token", refresh_token))
+        if not v
+    ]
     if missing:
         raise ConfigError(
             f"Zoho OAuth credentials missing: {', '.join(missing)} "
-            "(set ZOHO_OAUTH_JSON_FILE / ZOHO_OAUTH_JSON_SECRET or ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN)"
+            "(set ZOHO_OAUTH_JSON_FILE / ZOHO_OAUTH_JSON_SECRET or ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, "
+            "ZOHO_REFRESH_TOKEN)"
         )
 
     accounts_url = (env.get("ZOHO_ACCOUNTS_URL") or oauth.get("accounts_url") or default_accounts).rstrip("/")

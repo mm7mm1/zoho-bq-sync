@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Sequence
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from google.api_core import exceptions as gexc
 from google.cloud import bigquery
@@ -102,7 +103,9 @@ class BigQueryWarehouse:
             bq_table = self.client.get_table(self._table_id(table))
         except gexc.NotFound:
             return None
-        return [ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper()) for f in bq_table.schema]
+        return [
+            ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper()) for f in bq_table.schema
+        ]
 
     def _create(self, name: str, columns: Sequence[Column], *, clustering: Sequence[str], description: str) -> None:
         table = bigquery.Table(self._table_id(name), schema=to_schema(columns))
@@ -133,7 +136,10 @@ class BigQueryWarehouse:
 
     def widen_columns(self, table: str, changes: Sequence[tuple[str, str, str]]) -> None:
         for column, old_type, new_type in changes:
-            ddl = f"ALTER TABLE {self._ref(table)} ALTER COLUMN {sql.q(column)} SET DATA TYPE {assert_safe_identifier(new_type)}"
+            ddl = (
+                f"ALTER TABLE {self._ref(table)} ALTER COLUMN {sql.q(column)} "
+                f"SET DATA TYPE {assert_safe_identifier(new_type)}"
+            )
             self.client.query(ddl, job_config=bigquery.QueryJobConfig(labels=LABELS)).result()
             log_event(logger, "bq_column_widened", table=table, column=column, from_type=old_type, to_type=new_type)
 
@@ -158,7 +164,7 @@ class BigQueryWarehouse:
     def _stage(self, name: str, columns: Sequence[Column], rows: Sequence[dict[str, Any]]) -> str:
         table_id = self._table_id(name, self.settings.staging_dataset)
         table = bigquery.Table(table_id, schema=to_schema(columns))
-        table.expires = datetime.now(timezone.utc) + timedelta(hours=self.settings.staging_expiration_hours)
+        table.expires = datetime.now(UTC) + timedelta(hours=self.settings.staging_expiration_hours)
         table.labels = dict(LABELS)
         self.client.create_table(table)
         if rows:
@@ -259,7 +265,7 @@ class BigQueryWarehouse:
                 # Concurrent DML on the same table aborts one transaction; the whole script is
                 # idempotent (versioned MERGE + checkpoint in the same transaction), so retry it.
                 if attempt < self._max_tx_retries and any(m in message for m in CONCURRENT_UPDATE_MARKERS):
-                    wait = 2 ** attempt * 5
+                    wait = 2**attempt * 5
                     log_event(logger, "bq_transaction_retry", logging.WARNING, attempt=attempt + 1, wait_seconds=wait)
                     self._sleep(wait)
                     continue
@@ -289,7 +295,9 @@ class BigQueryWarehouse:
 
     # -- reconciliation and run log -------------------------------------------------------
     def count_active(self, table: str) -> int:
-        rows = list(self.client.query(f"SELECT COUNT(*) AS n FROM {self._ref(table)} WHERE _is_deleted IS NOT TRUE").result())
+        rows = list(
+            self.client.query(f"SELECT COUNT(*) AS n FROM {self._ref(table)} WHERE _is_deleted IS NOT TRUE").result()
+        )
         return int(rows[0]["n"]) if rows else 0
 
     def count_active_children(self, table: str, parent_ids: Sequence[str]) -> dict[str, int]:

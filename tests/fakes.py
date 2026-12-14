@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from zoho_bq_sync.errors import SafetyCheckError
 from zoho_bq_sync.schema.evolution import ExistingColumn
@@ -14,7 +15,7 @@ from zoho_bq_sync.warehouse.base import ApplyBatch, ApplyStats, SyncState
 from zoho_bq_sync.zoho.metadata import ZohoField, ZohoModule
 from zoho_bq_sync.zoho.records import RecordPage, parse_zoho_datetime
 
-UTC = timezone.utc
+UTC = UTC
 
 
 # -- HTTP level ------------------------------------------------------------------------------
@@ -117,9 +118,19 @@ class FakeRecords:
 
     def delete(self, module: str, record_id: str) -> None:
         self.store[module].pop(record_id)
-        self.deleted.setdefault(module, []).append({"id": record_id, "deleted_time": self.clock().isoformat(), "type": "recycle"})
+        self.deleted.setdefault(module, []).append(
+            {"id": record_id, "deleted_time": self.clock().isoformat(), "type": "recycle"}
+        )
 
-    def iter_pages(self, module: str, fields: Sequence[str], *, modified_since: datetime | None = None, sort_by: str = "Modified_Time", sort_order: str = "asc") -> Iterator[RecordPage]:
+    def iter_pages(
+        self,
+        module: str,
+        fields: Sequence[str],
+        *,
+        modified_since: datetime | None = None,
+        sort_by: str = "Modified_Time",
+        sort_order: str = "asc",
+    ) -> Iterator[RecordPage]:
         self.list_calls.append({"module": module, "fields": list(fields), "since": modified_since})
         self.api_calls += 1
         rows = sorted(self.store.get(module, {}).values(), key=lambda r: (r["Modified_Time"], r["id"]))
@@ -150,7 +161,9 @@ class FakeRecords:
     def list_deleted(self, module: str, since: datetime | None) -> tuple[list[dict[str, Any]], datetime | None]:
         self.deleted_calls.append(since)
         self.api_calls += 1
-        items = [d for d in self.deleted.get(module, []) if since is None or parse_zoho_datetime(d["deleted_time"]) >= since]
+        items = [
+            d for d in self.deleted.get(module, []) if since is None or parse_zoho_datetime(d["deleted_time"]) >= since
+        ]
         return copy.deepcopy(items), self.clock()
 
     def count(self, module: str) -> int:
@@ -232,7 +245,11 @@ class InMemoryWarehouse:
         latest: dict[str, dict[str, Any]] = {}
         for row in rows:
             current = latest.get(row["id"])
-            if current is None or (version and (_ts(row.get(version)) or datetime.min.replace(tzinfo=UTC)) >= (_ts(current.get(version)) or datetime.min.replace(tzinfo=UTC))):
+            if current is None or (
+                version
+                and (_ts(row.get(version)) or datetime.min.replace(tzinfo=UTC))
+                >= (_ts(current.get(version)) or datetime.min.replace(tzinfo=UTC))
+            ):
                 latest[row["id"]] = row
         for key, row in latest.items():
             existing = target.get(key)
@@ -245,7 +262,13 @@ class InMemoryWarehouse:
                     if s_v < t_v:
                         continue
                     deleted_at, synced_at = _ts(existing.get("_deleted_at")), _ts(row.get("_synced_at"))
-                    if s_v == t_v and existing.get("_is_deleted") and deleted_at and synced_at and synced_at <= deleted_at:
+                    if (
+                        s_v == t_v
+                        and existing.get("_is_deleted")
+                        and deleted_at
+                        and synced_at
+                        and synced_at <= deleted_at
+                    ):
                         continue  # stale same-version replay must not revive a soft-deleted row
             existing.update(row)
 
@@ -280,7 +303,12 @@ class InMemoryWarehouse:
                     p = staged_parent.get(v["parent_id"])
                     if v.get("_is_deleted") or p is None or k in child_ids:
                         continue
-                    if pv and _ts(v.get("_parent_modified_time")) and _ts(p.get(pv)) and _ts(p.get(pv)) < _ts(v.get("_parent_modified_time")):
+                    if (
+                        pv
+                        and _ts(v.get("_parent_modified_time"))
+                        and _ts(p.get(pv))
+                        and _ts(p.get(pv)) < _ts(v.get("_parent_modified_time"))
+                    ):
                         continue
                     v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
                     if pv and p.get(pv):
@@ -306,7 +334,9 @@ class InMemoryWarehouse:
                     if v["parent_id"] == rid and not v.get("_is_deleted"):
                         pmt = _ts(v.get("_parent_modified_time"))
                         if pmt is None or when is None or pmt <= when:
-                            v.update(_is_deleted=True, _deleted_at=(when or batch.run_ts).isoformat(), _run_id=batch.run_id)
+                            v.update(
+                                _is_deleted=True, _deleted_at=(when or batch.run_ts).isoformat(), _run_id=batch.run_id
+                            )
 
         inserted = len([k for k in parent if k not in before])
         updated = len([k for k in parent if k in before and parent[k] != before[k]])

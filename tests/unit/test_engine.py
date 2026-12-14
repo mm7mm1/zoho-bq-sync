@@ -1,18 +1,19 @@
 """End-to-end orchestration on MOCK Zoho + in-memory warehouse (no network)."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tests.fakes import FakeClock, FakeMetadata, FakeRecords, InMemoryWarehouse, zf
 from zoho_bq_sync.config import SyncSettings
-from zoho_bq_sync.errors import SafetyCheckError
 from zoho_bq_sync.sync.engine import SyncEngine, SyncRunFailed
 from zoho_bq_sync.zoho.metadata import ZohoModule
 
-UTC = timezone.utc
+UTC = UTC
 MODULE = "Wedding_Bookings"
-SETTINGS = SyncSettings(modules=(MODULE,), overlap_seconds=300, table_name_overrides={"Booked_Services": "wedding_bookings_services"})
+SETTINGS = SyncSettings(
+    modules=(MODULE,), overlap_seconds=300, table_name_overrides={"Booked_Services": "wedding_bookings_services"}
+)
 
 
 def parent_fields():
@@ -43,11 +44,24 @@ def booking(rid, name, services, status="Inquiry"):
 def env():
     clock = FakeClock(datetime(2026, 11, 17, 9, 0, tzinfo=UTC))
     metadata = FakeMetadata(
-        [ZohoModule("Wedding_Bookings", generated_type="custom"), ZohoModule("Booked_Services", generated_type="subform")],
+        [
+            ZohoModule("Wedding_Bookings", generated_type="custom"),
+            ZohoModule("Booked_Services", generated_type="subform"),
+        ],
         {MODULE: parent_fields(), "Booked_Services": service_fields()},
     )
     records = FakeRecords(clock, subform_fields=["Booked_Services"])
-    records.upsert(MODULE, booking("1", "WB-SYN-0001", [{"id": "s1", "Service_Name": "Civil registration", "Unit_Price": 650}, {"id": "s2", "Service_Name": "Photographer", "Unit_Price": 1200}]))
+    records.upsert(
+        MODULE,
+        booking(
+            "1",
+            "WB-SYN-0001",
+            [
+                {"id": "s1", "Service_Name": "Civil registration", "Unit_Price": 650},
+                {"id": "s2", "Service_Name": "Photographer", "Unit_Price": 1200},
+            ],
+        ),
+    )
     clock.advance(60)
     records.upsert(MODULE, booking("2", "WB-SYN-0002", [{"id": "s3", "Service_Name": "Venue", "Unit_Price": 2100}]))
     clock.advance(60)

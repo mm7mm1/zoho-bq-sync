@@ -9,9 +9,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Protocol, Sequence
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from ..logging_setup import log_event
 from ..zoho.records import MODIFIED_TIME, RecordPage, parse_zoho_datetime
@@ -23,7 +24,15 @@ logger = logging.getLogger(__name__)
 class RecordsSource(Protocol):
     MAX_FIELDS_PER_REQUEST: int
 
-    def iter_pages(self, module: str, fields: Sequence[str], *, modified_since: datetime | None = ..., sort_by: str = ..., sort_order: str = ...) -> Any: ...
+    def iter_pages(
+        self,
+        module: str,
+        fields: Sequence[str],
+        *,
+        modified_since: datetime | None = ...,
+        sort_by: str = ...,
+        sort_order: str = ...,
+    ) -> Any: ...
 
     def fetch_by_ids(self, module: str, ids: Sequence[str], fields: Sequence[str]) -> list[dict[str, Any]]: ...
 
@@ -39,7 +48,9 @@ class Extraction:
     vanished: list[str] = field(default_factory=list)  # listed but gone before the detail GET
 
 
-def split_field_chunks(field_names: Sequence[str], version_field: str | None, max_per_request: int = 50) -> list[list[str]]:
+def split_field_chunks(
+    field_names: Sequence[str], version_field: str | None, max_per_request: int = 50
+) -> list[list[str]]:
     """Every chunk carries the version field so a record that changed between chunk calls is detectable."""
     if version_field is None:
         return [list(field_names[i : i + max_per_request]) for i in range(0, len(field_names), max_per_request)] or [[]]
@@ -58,7 +69,7 @@ def extract_module(
     since: datetime | None,
     until: datetime | None,
     version_field: str | None = MODIFIED_TIME,
-    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Extraction:
     if requires_record_fetch:
         chunks = [[version_field or list_fields[0]]]
@@ -82,7 +93,9 @@ def extract_module(
                 continue
             by_id[str(record["id"])] = record
         pages.append(PageMeta(fetched_at=page.server_time or clock(), modified_times=tuple(times)))
-        log_event(logger, "extraction_page", logging.DEBUG, module=module, page=page.page_number, records=len(page.records))
+        log_event(
+            logger, "extraction_page", logging.DEBUG, module=module, page=page.page_number, records=len(page.records)
+        )
         if stop:
             break
 
@@ -99,7 +112,13 @@ def extract_module(
                 continue
             extraction.records.append(full)
         if extraction.vanished:
-            log_event(logger, "records_vanished_during_extraction", logging.WARNING, module=module, ids=extraction.vanished[:20])
+            log_event(
+                logger,
+                "records_vanished_during_extraction",
+                logging.WARNING,
+                module=module,
+                ids=extraction.vanished[:20],
+            )
         return extraction
 
     for chunk in chunks[1:]:
