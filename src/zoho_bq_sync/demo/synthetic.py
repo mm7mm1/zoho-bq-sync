@@ -54,12 +54,44 @@ SERVICE_CATEGORIES = (
 )
 
 FIRST_NAMES = (
-    "Olena", "Taras", "Sofia", "Marco", "Anna", "Lukas", "Emma", "Noah", "Mariam", "Giorgi",
-    "Ingrid", "Mateo", "Aiko", "Daniel", "Chloe", "Andrii", "Freya", "Omar", "Lucia", "Jonas",
+    "Olena",
+    "Taras",
+    "Sofia",
+    "Marco",
+    "Anna",
+    "Lukas",
+    "Emma",
+    "Noah",
+    "Mariam",
+    "Giorgi",
+    "Ingrid",
+    "Mateo",
+    "Aiko",
+    "Daniel",
+    "Chloe",
+    "Andrii",
+    "Freya",
+    "Omar",
+    "Lucia",
+    "Jonas",
 )
 LAST_NAMES = (
-    "Kovalenko", "Rossi", "Muller", "Andersen", "Beridze", "Silva", "Novak", "Dubois",
-    "Tanaka", "Fischer", "Shevchenko", "Garcia", "Larsen", "Moretti", "Haddad", "Ivanenko",
+    "Kovalenko",
+    "Rossi",
+    "Muller",
+    "Andersen",
+    "Beridze",
+    "Silva",
+    "Novak",
+    "Dubois",
+    "Tanaka",
+    "Fischer",
+    "Shevchenko",
+    "Garcia",
+    "Larsen",
+    "Moretti",
+    "Haddad",
+    "Ivanenko",
 )
 
 # (country, city, typical ceremony type)
@@ -78,7 +110,14 @@ DESTINATIONS = (
 SERVICES = (
     ("Civil registration and marriage licence", "Legal & Registration", "Registry Liaison Desk", 450, 900, "one"),
     ("Apostille and legalization of documents", "Legal & Registration", "Northgate Legal Services", 120, 300, "one"),
-    ("Certified translation of documents (per page)", "Document Translation", "Polyglot Sworn Translations", 25, 45, "pages"),
+    (
+        "Certified translation of documents (per page)",
+        "Document Translation",
+        "Polyglot Sworn Translations",
+        25,
+        45,
+        "pages",
+    ),
     ("Sworn interpreter at the ceremony", "Legal & Registration", "Polyglot Sworn Translations", 150, 400, "one"),
     ("Ceremony venue rental", "Venue", "Harbour View Hall", 800, 3500, "one"),
     ("Wedding photographer (4 hours)", "Photography", "Lumen & Lace Studio", 600, 1800, "one"),
@@ -97,10 +136,14 @@ def _money(value: float) -> Decimal:
     return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def generate_service(rng: random.Random, wedding_date: date, guest_count: int, index: int | None = None) -> dict[str, Any]:
+def generate_service(
+    rng: random.Random, wedding_date: date, guest_count: int, index: int | None = None
+) -> dict[str, Any]:
     name, category, vendor, low, high, rule = SERVICES[index if index is not None else rng.randrange(len(SERVICES))]
     quantity = {"one": 1, "pages": rng.randint(4, 12), "guests": guest_count}[rule]
-    offset_days = 0 if category in ("Venue", "Photography", "Officiant", "Catering", "Floral & Decor") else -rng.randint(1, 30)
+    offset_days = (
+        0 if category in ("Venue", "Photography", "Officiant", "Catering", "Floral & Decor") else -rng.randint(1, 30)
+    )
     return {
         "Service_Name": name,
         "Service_Category": category,
@@ -118,7 +161,9 @@ def generate_booking(rng: random.Random, number: int) -> dict[str, Any]:
     ceremony_type = typical_type if rng.random() < 0.75 else rng.choice(CEREMONY_TYPES)
     wedding_date = date(2027, 1, 1) + timedelta(days=rng.randint(30, 330))
     guest_count = rng.choice((2, 2, 4, 8, 12, 20, 35, 60))
-    consultation = datetime.combine(wedding_date - timedelta(days=rng.randint(60, 180)), time(rng.randint(8, 17), rng.choice((0, 30))), tzinfo=UTC)
+    consultation = datetime.combine(
+        wedding_date - timedelta(days=rng.randint(60, 180)), time(rng.randint(8, 17), rng.choice((0, 30))), tzinfo=UTC
+    )
 
     # Civil marriages always carry the legal paperwork; the rest is a random mix.
     picks: list[int] = [0, 1, 2] if ceremony_type == "Civil Marriage" else []

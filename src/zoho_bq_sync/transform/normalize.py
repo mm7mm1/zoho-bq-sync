@@ -37,7 +37,9 @@ def _fill_columns(row: dict[str, Any], source: dict[str, Any], spec: TableSpec, 
         try:
             row[column.name] = coerce_value(raw, column)
         except CoercionError as exc:
-            raise CoercionError(f"{where} field {column.source} -> {spec.name}.{column.name} ({column.type}): {exc}") from None
+            raise CoercionError(
+                f"{where} field {column.source} -> {spec.name}.{column.name} ({column.type}): {exc}"
+            ) from None
 
 
 def _meta(row: dict[str, Any], spec: TableSpec, ctx: RunContext, raw: dict[str, Any] | None) -> None:
@@ -76,7 +78,9 @@ def to_child_rows(
     if items is None:
         return []
     if not isinstance(items, list):
-        raise CoercionError(f"{spec.zoho_module}: subform {spec.subform_field} of record {record.get('id')} is not a list")
+        raise CoercionError(
+            f"{spec.zoho_module}: subform {spec.subform_field} of record {record.get('id')} is not a list"
+        )
     parent_id = str(record["id"])
     rows: list[dict[str, Any]] = []
     for index, item in enumerate(items):

@@ -55,5 +55,25 @@ def test_mode_decision():
     assert decide_mode(full_requested=False, window_requested=False, state=state, **kw)[0] == "incremental"
     assert decide_mode(full_requested=True, window_requested=False, state=state, **kw)[0] == "full"
     assert decide_mode(full_requested=False, window_requested=True, state=state, **kw)[0] == "window"
-    assert decide_mode(full_requested=False, window_requested=False, state=state, new_columns=["t.c"], backfill_on_new_fields=True, has_version_field=True)[0] == "full"
-    assert decide_mode(full_requested=False, window_requested=False, state=state, new_columns=[], backfill_on_new_fields=False, has_version_field=False)[0] == "full"
+    assert (
+        decide_mode(
+            full_requested=False,
+            window_requested=False,
+            state=state,
+            new_columns=["t.c"],
+            backfill_on_new_fields=True,
+            has_version_field=True,
+        )[0]
+        == "full"
+    )
+    assert (
+        decide_mode(
+            full_requested=False,
+            window_requested=False,
+            state=state,
+            new_columns=[],
+            backfill_on_new_fields=False,
+            has_version_field=False,
+        )[0]
+        == "full"
+    )

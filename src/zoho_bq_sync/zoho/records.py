@@ -155,7 +155,9 @@ class RecordsClient:
         first_server_time: datetime | None = None
         page = 1
         while True:
-            response = self._client.get(path, params={"type": "all", "page": page, "per_page": self.per_page}, headers=headers)
+            response = self._client.get(
+                path, params={"type": "all", "page": page, "per_page": self.per_page}, headers=headers
+            )
             if first_server_time is None:
                 first_server_time = response.server_time
             if response.body is None:

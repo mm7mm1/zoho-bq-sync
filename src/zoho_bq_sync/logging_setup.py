@@ -17,7 +17,9 @@ from types import MappingProxyType
 from typing import Any
 
 # Read-only default: every context shares it, so a stray in-place update must fail, not leak fields.
-_context: contextvars.ContextVar[Mapping[str, Any]] = contextvars.ContextVar("log_context", default=MappingProxyType({}))
+_context: contextvars.ContextVar[Mapping[str, Any]] = contextvars.ContextVar(
+    "log_context", default=MappingProxyType({})
+)
 
 
 def bind_context(**fields: Any) -> None:
@@ -87,5 +89,7 @@ def configure_logging(level: str = "INFO", fmt: str = "json") -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
-def log_event(logger: logging.Logger, event: str, level: int = logging.INFO, exc_info: bool = False, **fields: Any) -> None:
+def log_event(
+    logger: logging.Logger, event: str, level: int = logging.INFO, exc_info: bool = False, **fields: Any
+) -> None:
     logger.log(level, event, extra={"fields": {"event": event, **fields}}, exc_info=exc_info)

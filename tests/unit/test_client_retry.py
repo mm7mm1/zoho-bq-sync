@@ -51,7 +51,9 @@ def test_5xx_uses_exponential_backoff_capped():
 
 
 def test_retries_exhausted_raises_rate_limit_error():
-    client, _, sleeps, _ = make([FakeResponse(429, {"code": "TOO_MANY_REQUESTS", "message": "limit"})] * 3, max_retries=2)
+    client, _, sleeps, _ = make(
+        [FakeResponse(429, {"code": "TOO_MANY_REQUESTS", "message": "limit"})] * 3, max_retries=2
+    )
     with pytest.raises(ZohoRateLimitError) as exc:
         client.get("Leads")
     assert exc.value.status == 429 and len(sleeps) == 2
@@ -72,7 +74,9 @@ def test_second_invalid_token_is_not_retried_forever():
 
 
 def test_client_errors_are_not_retried():
-    client, session, sleeps, _ = make([FakeResponse(400, {"code": "INVALID_DATA", "message": "bad field", "details": {"api_name": "X"}})])
+    client, session, sleeps, _ = make(
+        [FakeResponse(400, {"code": "INVALID_DATA", "message": "bad field", "details": {"api_name": "X"}})]
+    )
     with pytest.raises(ZohoApiError) as exc:
         client.get("Leads")
     assert exc.value.code == "INVALID_DATA" and exc.value.details == {"api_name": "X"}

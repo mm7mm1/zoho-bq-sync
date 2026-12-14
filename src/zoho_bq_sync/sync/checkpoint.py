@@ -47,11 +47,7 @@ def compute_safe_checkpoint(
     if concurrent:
         first_change = min(concurrent)
         clean_times = [
-            t
-            for page in pages
-            if page.fetched_at < first_change
-            for t in page.modified_times
-            if t < extraction_start
+            t for page in pages if page.fetched_at < first_change for t in page.modified_times if t < extraction_start
         ]
         candidate = max(clean_times) if clean_times else None
     else:

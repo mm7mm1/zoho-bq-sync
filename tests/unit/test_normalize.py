@@ -25,7 +25,14 @@ PLAN = build_module_plan(
         zf("Languages", "multiselectpicklist", "17"),
         zf("Booked_Services", "subform", "18", associated_module="Booked_Services"),
     ],
-    {"Booked_Services": [zf("Service_Name", "text", "20"), zf("Unit_Price", "currency", "21"), zf("Quantity", "integer", "22"), zf("Parent_Id", "lookup", "23")]},
+    {
+        "Booked_Services": [
+            zf("Service_Name", "text", "20"),
+            zf("Unit_Price", "currency", "21"),
+            zf("Quantity", "integer", "22"),
+            zf("Parent_Id", "lookup", "23"),
+        ]
+    },
 )
 
 # MOCK record in the shape returned by GET /crm/v8/Wedding_Bookings/{id}
@@ -40,7 +47,13 @@ RECORD = {
     "Documents_Verified": True,
     "Languages": ["English", "Georgian"],
     "Booked_Services": [
-        {"id": "900001", "Service_Name": "Civil registration", "Unit_Price": 650, "Quantity": 1, "Parent_Id": {"id": "5843104000000123001", "name": "x"}},
+        {
+            "id": "900001",
+            "Service_Name": "Civil registration",
+            "Unit_Price": 650,
+            "Quantity": 1,
+            "Parent_Id": {"id": "5843104000000123001", "name": "x"},
+        },
         {"id": "900002", "Service_Name": "Certified translation", "Unit_Price": 32.5, "Quantity": 6},
     ],
 }
@@ -111,7 +124,10 @@ def test_coercion(value, bq_type, expected):
     assert coerce_value(value, Column("c", bq_type)) == expected
 
 
-@pytest.mark.parametrize("value,bq_type", [(True, "INT64"), ("1.5", "INT64"), ("x", "NUMERIC"), (float("nan"), "FLOAT64"), ("14/06/2027", "DATE")])
+@pytest.mark.parametrize(
+    "value,bq_type",
+    [(True, "INT64"), ("1.5", "INT64"), ("x", "NUMERIC"), (float("nan"), "FLOAT64"), ("14/06/2027", "DATE")],
+)
 def test_coercion_rejects(value, bq_type):
     with pytest.raises(CoercionError):
         coerce_value(value, Column("c", bq_type))

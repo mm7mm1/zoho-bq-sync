@@ -5,7 +5,12 @@ from tests.fakes import FakeResponse, FakeSession
 from zoho_bq_sync.errors import ZohoAuthError
 from zoho_bq_sync.zoho.auth import ZohoOAuth
 
-TOKEN_OK = {"access_token": "1000.aaa", "api_domain": "https://www.zohoapis.eu", "token_type": "Bearer", "expires_in": 3600}
+TOKEN_OK = {
+    "access_token": "1000.aaa",
+    "api_domain": "https://www.zohoapis.eu",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+}
 
 
 class Clock:

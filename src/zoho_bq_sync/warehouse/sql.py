@@ -218,7 +218,9 @@ def build_apply_statements(
                 )
             )
             statements.append(
-                soft_delete_removed_children_sql(child.target, child.staging, parent_staging, parent_spec.version_column)
+                soft_delete_removed_children_sql(
+                    child.target, child.staging, parent_staging, parent_spec.version_column
+                )
             )
             if soft_delete_missing:
                 statements.append(soft_delete_missing_sql(child.target, child.staging, child.spec.key))

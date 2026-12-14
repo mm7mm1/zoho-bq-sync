@@ -127,5 +127,7 @@ def _fallback(field: ZohoField, reason: str) -> FieldMapping:
     json_type = (field.json_type or "").lower()
     if json_type in JSON_TYPE_FALLBACK:
         bq_type, kind = JSON_TYPE_FALLBACK[json_type]
-        return FieldMapping((MappedColumn(None, bq_type, kind=kind),), warning=f"{reason}; mapped via json_type={json_type}")
+        return FieldMapping(
+            (MappedColumn(None, bq_type, kind=kind),), warning=f"{reason}; mapped via json_type={json_type}"
+        )
     return FieldMapping((MappedColumn(None, STRING, kind=Kind.JSON),), warning=f"{reason}; stored as JSON text")

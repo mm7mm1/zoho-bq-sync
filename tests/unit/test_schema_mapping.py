@@ -33,7 +33,10 @@ def test_scalar_type_mapping(data_type, expected):
 
 def test_lookup_expands_to_id_and_name():
     mapping = map_field(zf("Owner", "ownerlookup", "1"))
-    assert [(c.suffix, c.type, c.kind) for c in mapping.columns] == [("id", "STRING", Kind.LOOKUP_ID), ("name", "STRING", Kind.LOOKUP_NAME)]
+    assert [(c.suffix, c.type, c.kind) for c in mapping.columns] == [
+        ("id", "STRING", Kind.LOOKUP_ID),
+        ("name", "STRING", Kind.LOOKUP_NAME),
+    ]
 
 
 def test_multiselect_is_repeated_and_multilookup_is_json():
@@ -111,7 +114,9 @@ def test_module_plan_parent_and_child_tables():
     parent = plan.parent
     assert parent.name == "wedding_bookings"
     assert parent.column_names[0] == "id" and parent.version_column == "modified_time"
-    assert {"owner_id", "owner_name", "package_price", "_synced_at", "_is_deleted", "_raw_json"} <= set(parent.column_names)
+    assert {"owner_id", "owner_name", "package_price", "_synced_at", "_is_deleted", "_raw_json"} <= set(
+        parent.column_names
+    )
     # Collision: lower field id keeps the plain name, the other gets a stable id-based suffix.
     assert parent.column("email").source == "Email" and parent.column("email_16").source == "EMAIL"
     assert plan.requires_record_fetch is True

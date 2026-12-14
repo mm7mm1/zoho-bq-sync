@@ -86,7 +86,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
         api_calls=lambda: client.calls_made,
     )
     try:
-        report = engine.run(modules=args.modules, full=args.full, since=args.since, until=args.until, dry_run=args.dry_run)
+        report = engine.run(
+            modules=args.modules, full=args.full, since=args.since, until=args.until, dry_run=args.dry_run
+        )
     except SyncRunFailed as exc:
         if args.summary:
             _print(exc.report.to_dict())
@@ -124,7 +126,11 @@ def cmd_discover(args: argparse.Namespace) -> int:
             status: dict[str, str] = {}
             if warehouse is not None:
                 change = plan_schema_change(spec, warehouse.get_table_columns(spec.name))
-                status = {c.name: "NEW" for c in change.added} if not change.create else {c.name: "CREATE" for c in spec.columns}
+                status = (
+                    {c.name: "NEW" for c in change.added}
+                    if not change.create
+                    else {c.name: "CREATE" for c in spec.columns}
+                )
             header = spec.name if not spec.parent_key else f"{spec.name}  (subform {spec.subform_field}, FK parent_id)"
             print(f"\n  {header}")
             print(f"  {'column':<36} {'bigquery':<18} {'zoho field':<28} {'zoho type':<20} {'':<6}")
@@ -155,7 +161,15 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
             continue
         zoho = records.count(module.api_name)
         bq = warehouse.count_active(state.table_name)
-        rows.append({"module": module.api_name, "table": state.table_name, "zoho": zoho, "bigquery_active": bq, "status": "OK" if zoho == bq else "MISMATCH"})
+        rows.append(
+            {
+                "module": module.api_name,
+                "table": state.table_name,
+                "zoho": zoho,
+                "bigquery_active": bq,
+                "status": "OK" if zoho == bq else "MISMATCH",
+            }
+        )
     _print(rows)
     return 0 if all(r["status"] == "OK" for r in rows) else 1
 
@@ -172,8 +186,21 @@ def cmd_freshness(args: argparse.Namespace) -> int:
         age = (now - state.updated_at).total_seconds() / 3600 if state.updated_at else None
         is_stale = age is None or age > args.max_age_hours
         stale = stale or is_stale
-        report.append({"module": state.module, "last_success": state.updated_at, "age_hours": round(age, 2) if age is not None else None, "stale": is_stale})
-    log_event(logger, "freshness_check", logging.ERROR if stale else logging.INFO, max_age_hours=args.max_age_hours, modules=report)
+        report.append(
+            {
+                "module": state.module,
+                "last_success": state.updated_at,
+                "age_hours": round(age, 2) if age is not None else None,
+                "stale": is_stale,
+            }
+        )
+    log_event(
+        logger,
+        "freshness_check",
+        logging.ERROR if stale else logging.INFO,
+        max_age_hours=args.max_age_hours,
+        modules=report,
+    )
     _print(report)
     return 2 if stale else 0
 
@@ -193,7 +220,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     discover = sub.add_parser("discover", help="show modules, fields and the generated BigQuery schema")
     discover.add_argument("--modules", type=_csv)
-    discover.add_argument("--compare-bigquery", action="store_true", help="mark columns that do not exist in BigQuery yet")
+    discover.add_argument(
+        "--compare-bigquery", action="store_true", help="mark columns that do not exist in BigQuery yet"
+    )
     discover.set_defaults(func=cmd_discover)
 
     reconcile = sub.add_parser("reconcile", help="compare Zoho record counts with active BigQuery rows (read-only)")

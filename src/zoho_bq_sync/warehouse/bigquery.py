@@ -103,7 +103,9 @@ class BigQueryWarehouse:
             bq_table = self.client.get_table(self._table_id(table))
         except gexc.NotFound:
             return None
-        return [ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper()) for f in bq_table.schema]
+        return [
+            ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper()) for f in bq_table.schema
+        ]
 
     def _create(self, name: str, columns: Sequence[Column], *, clustering: Sequence[str], description: str) -> None:
         table = bigquery.Table(self._table_id(name), schema=to_schema(columns))
@@ -260,7 +262,7 @@ class BigQueryWarehouse:
                 # Concurrent DML on the same table aborts one transaction; the whole script is
                 # idempotent (versioned MERGE + checkpoint in the same transaction), so retry it.
                 if attempt < self._max_tx_retries and any(m in message for m in CONCURRENT_UPDATE_MARKERS):
-                    wait = 2 ** attempt * 5
+                    wait = 2**attempt * 5
                     log_event(logger, "bq_transaction_retry", logging.WARNING, attempt=attempt + 1, wait_seconds=wait)
                     self._sleep(wait)
                     continue
@@ -290,7 +292,9 @@ class BigQueryWarehouse:
 
     # -- reconciliation and run log -------------------------------------------------------
     def count_active(self, table: str) -> int:
-        rows = list(self.client.query(f"SELECT COUNT(*) AS n FROM {self._ref(table)} WHERE _is_deleted IS NOT TRUE").result())
+        rows = list(
+            self.client.query(f"SELECT COUNT(*) AS n FROM {self._ref(table)} WHERE _is_deleted IS NOT TRUE").result()
+        )
         return int(rows[0]["n"]) if rows else 0
 
     def count_active_children(self, table: str, parent_ids: Sequence[str]) -> dict[str, int]:

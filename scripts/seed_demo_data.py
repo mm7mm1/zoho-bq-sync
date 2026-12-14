@@ -66,7 +66,9 @@ def cmd_check(metadata: Any, _records: Any, _client: Any, _args: argparse.Namesp
     if missing or sub_missing:
         print(f"Missing in {MODULE}: {missing}\nMissing in {SUBFORM}: {sub_missing}\nSee docs/zoho_setup.md")
         return 1
-    print(f"OK: {MODULE} has all {len(PARENT_FIELDS)} fields and subform {SUBFORM} (module {subform.associated_module})")
+    print(
+        f"OK: {MODULE} has all {len(PARENT_FIELDS)} fields and subform {SUBFORM} (module {subform.associated_module})"
+    )
     return 0
 
 
@@ -86,7 +88,9 @@ def cmd_create(_metadata: Any, _records: Any, client: Any, args: argparse.Namesp
 
 
 def cmd_list(_metadata: Any, records: Any, _client: Any, _args: argparse.Namespace) -> int:
-    for page in records.iter_pages(MODULE, ["Name", "Booking_Status", "Modified_Time"], sort_by="Modified_Time", sort_order="asc"):
+    for page in records.iter_pages(
+        MODULE, ["Name", "Booking_Status", "Modified_Time"], sort_by="Modified_Time", sort_order="asc"
+    ):
         for r in page.records:
             if str(r.get("Name", "")).startswith(NAME_PREFIX):
                 print(f"{r['id']}  {r['Modified_Time']}  {r.get('Booking_Status')}  {r['Name']}")
@@ -120,7 +124,9 @@ def cmd_add_service(_metadata: Any, records: Any, client: Any, args: argparse.Na
     new_row = generate_service(rng, date.fromisoformat("2027-06-15"), 10)
     # Existing rows are listed by id so they are kept whatever the update semantics.
     payload = [{"id": r["id"]} for r in rows] + [new_row]
-    _check_results(client.put(MODULE, json={"data": [{"id": args.id, SUBFORM: payload}], "trigger": []}).body, "add-service")
+    _check_results(
+        client.put(MODULE, json={"data": [{"id": args.id, SUBFORM: payload}], "trigger": []}).body, "add-service"
+    )
     print(f"Added service '{new_row['Service_Name']}' to {args.id} ({len(rows)} -> {len(rows) + 1} rows)")
     return 0
 
@@ -133,7 +139,9 @@ def cmd_remove_service(_metadata: Any, records: Any, client: Any, args: argparse
     if target not in {r["id"] for r in rows}:
         raise SystemExit(f"Row {target} is not part of booking {args.id}")
     payload = [{"id": r["id"]} if r["id"] != target else {"id": target, "_delete": None} for r in rows]
-    _check_results(client.put(MODULE, json={"data": [{"id": args.id, SUBFORM: payload}], "trigger": []}).body, "remove-service")
+    _check_results(
+        client.put(MODULE, json={"data": [{"id": args.id, SUBFORM: payload}], "trigger": []}).body, "remove-service"
+    )
     print(f"Removed subform row {target} from {args.id} ({len(rows)} -> {len(rows) - 1} rows)")
     return 0
 

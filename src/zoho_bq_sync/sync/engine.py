@@ -360,7 +360,9 @@ class SyncEngine:
                 if item.get("id") in (None, ""):
                     continue
                 deleted_at = parse_zoho_datetime(item.get("deleted_time"))
-                deleted.append({"id": str(item["id"]), "deleted_time": _iso(deleted_at), "deleted_type": item.get("type")})
+                deleted.append(
+                    {"id": str(item["id"]), "deleted_time": _iso(deleted_at), "deleted_type": item.get("type")}
+                )
             deleted_checkpoint = server_time or self._clock()
         elif mode == "full":
             deleted_checkpoint = extraction.pages[0].fetched_at if extraction.pages else self._clock()
@@ -368,7 +370,12 @@ class SyncEngine:
 
         soft_delete_missing = mode == "full" and not decision.drift_detected
         if mode == "full" and decision.drift_detected:
-            log_event(logger, "missing_row_reconciliation_skipped", logging.WARNING, reason="pagination drift during full extraction")
+            log_event(
+                logger,
+                "missing_row_reconciliation_skipped",
+                logging.WARNING,
+                reason="pagination drift during full extraction",
+            )
 
         new_state = SyncState(
             module=module.api_name,
@@ -409,7 +416,13 @@ class SyncEngine:
         stats = self._wh.apply_batch(batch)
         totals = stats.summary()
         result.rows_inserted, result.rows_updated = totals["inserted"], totals["updated"]
-        log_event(logger, "checkpoint_committed", checkpoint_before=_iso(result.checkpoint_before), checkpoint_after=_iso(new_checkpoint), deleted_checkpoint=_iso(deleted_checkpoint))
+        log_event(
+            logger,
+            "checkpoint_committed",
+            checkpoint_before=_iso(result.checkpoint_before),
+            checkpoint_after=_iso(new_checkpoint),
+            deleted_checkpoint=_iso(deleted_checkpoint),
+        )
 
         checks = self._reconcile(module.api_name, parent_spec, child_specs, mode, child_expected, child_batches)
         result.reconciliation = [c.to_row(self.run_id, module.api_name, self._clock()) for c in checks]
@@ -431,7 +444,8 @@ class SyncEngine:
         mismatched = [c for c in checks if c.status != "OK"]
         if mismatched and s.fail_on_reconciliation_mismatch:
             raise ReconciliationError(
-                "data committed, but reconciliation failed: " + ", ".join(f"{c.table_name}.{c.check_name}" for c in mismatched)
+                "data committed, but reconciliation failed: "
+                + ", ".join(f"{c.table_name}.{c.check_name}" for c in mismatched)
             )
 
     # -- helpers --------------------------------------------------------------------------
@@ -465,7 +479,12 @@ class SyncEngine:
     def _evolve(self, spec: TableSpec, dry_run: bool) -> SchemaChange:
         change = plan_schema_change(spec, self._wh.get_table_columns(spec.name))
         if change.create:
-            log_event(logger, "table_create_planned" if dry_run else "table_created", table=spec.name, columns=len(spec.columns))
+            log_event(
+                logger,
+                "table_create_planned" if dry_run else "table_created",
+                table=spec.name,
+                columns=len(spec.columns),
+            )
             if not dry_run:
                 self._wh.create_table(change.effective)
             return change
@@ -474,7 +493,10 @@ class SyncEngine:
                 logger,
                 "schema_change_planned" if dry_run else "schema_evolved",
                 table=spec.name,
-                added=[f"{c.name}:{c.type}{' REPEATED' if c.mode == 'REPEATED' else ''} <- {c.source}" for c in change.added],
+                added=[
+                    f"{c.name}:{c.type}{' REPEATED' if c.mode == 'REPEATED' else ''} <- {c.source}"
+                    for c in change.added
+                ],
             )
             if not dry_run:
                 self._wh.add_columns(spec.name, change.added)
@@ -483,9 +505,19 @@ class SyncEngine:
             if not dry_run:
                 self._wh.widen_columns(spec.name, change.widened)
         for column, bq_type, zoho_type in change.kept_existing_type:
-            log_event(logger, "zoho_type_changed", logging.WARNING, table=spec.name, column=column, bigquery_type=bq_type, zoho_mapped_type=zoho_type)
+            log_event(
+                logger,
+                "zoho_type_changed",
+                logging.WARNING,
+                table=spec.name,
+                column=column,
+                bigquery_type=bq_type,
+                zoho_mapped_type=zoho_type,
+            )
         if change.orphaned:
-            log_event(logger, "columns_not_in_zoho", table=spec.name, columns=change.orphaned, action="kept for history")
+            log_event(
+                logger, "columns_not_in_zoho", table=spec.name, columns=change.orphaned, action="kept for history"
+            )
         return change
 
     def _reconcile(
@@ -508,7 +540,9 @@ class SyncEngine:
         totals = {b.spec.name: len(b.rows) for b in child_batches}
         for spec in children:
             if mode == "full":
-                checks.append(Check(spec.name, "child_rows_total", totals.get(spec.name, 0), self._wh.count_active(spec.name)))
+                checks.append(
+                    Check(spec.name, "child_rows_total", totals.get(spec.name, 0), self._wh.count_active(spec.name))
+                )
             elif child_expected.get(spec.name):
                 expected = child_expected[spec.name]
                 actual = self._wh.count_active_children(spec.name, list(expected))

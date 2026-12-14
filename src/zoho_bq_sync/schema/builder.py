@@ -98,7 +98,9 @@ def table_name_for_module(module: str, overrides: Mapping[str, str]) -> str:
 
 
 def table_name_for_subform(parent_table: str, subform_field: str, overrides: Mapping[str, str]) -> str:
-    return assert_safe_identifier(overrides.get(subform_field) or f"{parent_table}_{normalize_identifier(subform_field)}")
+    return assert_safe_identifier(
+        overrides.get(subform_field) or f"{parent_table}_{normalize_identifier(subform_field)}"
+    )
 
 
 def build_module_plan(

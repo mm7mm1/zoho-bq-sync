@@ -6,7 +6,9 @@ from zoho_bq_sync.schema.model import Column, TableSpec
 
 
 def spec(*columns):
-    return TableSpec(name="wedding_bookings", zoho_module="Wedding_Bookings", columns=(Column("id", "STRING", "REQUIRED"), *columns))
+    return TableSpec(
+        name="wedding_bookings", zoho_module="Wedding_Bookings", columns=(Column("id", "STRING", "REQUIRED"), *columns)
+    )
 
 
 def existing(*cols):
@@ -36,8 +38,15 @@ def test_removed_zoho_field_keeps_column():
 
 
 def test_legacy_type_names_are_equivalent():
-    assert canonical_type("INTEGER") == "INT64" and canonical_type("BOOLEAN") == "BOOL" and canonical_type("FLOAT") == "FLOAT64"
-    change = plan_schema_change(spec(Column("guests", "INT64"), Column("ok", "BOOL")), existing(ExistingColumn("guests", "INTEGER"), ExistingColumn("ok", "BOOLEAN")))
+    assert (
+        canonical_type("INTEGER") == "INT64"
+        and canonical_type("BOOLEAN") == "BOOL"
+        and canonical_type("FLOAT") == "FLOAT64"
+    )
+    change = plan_schema_change(
+        spec(Column("guests", "INT64"), Column("ok", "BOOL")),
+        existing(ExistingColumn("guests", "INTEGER"), ExistingColumn("ok", "BOOLEAN")),
+    )
     assert not change.has_ddl and not change.kept_existing_type
 
 
@@ -59,7 +68,9 @@ def test_existing_string_column_absorbs_type_change():
 
 
 def test_multiselect_into_existing_string_is_serialized():
-    change = plan_schema_change(spec(Column("tags", "STRING", "REPEATED")), existing(ExistingColumn("tags", "STRING", "NULLABLE")))
+    change = plan_schema_change(
+        spec(Column("tags", "STRING", "REPEATED")), existing(ExistingColumn("tags", "STRING", "NULLABLE"))
+    )
     assert change.effective.column("tags").mode == "NULLABLE"
 
 
