@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10"]
+dev = ["pytest>=8,<10", "ruff==0.17.7"]
 
 [project.scripts]
 zoho-bq-sync = "zoho_bq_sync.cli:main"
@@ -30,3 +30,10 @@ addopts = "-ra -m 'not integration'"
 markers = [
   "integration: live tests against a real Zoho CRM org / BigQuery project (opt-in via RUN_LIVE_TESTS=1)",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
