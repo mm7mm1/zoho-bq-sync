@@ -43,6 +43,11 @@ class ZohoModule:
         return self.api_supported and self.generated_type in SYNCABLE_GENERATED_TYPES
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    # Zoho sends null, or an older shape, where a nested object is expected.
+    return value if isinstance(value, dict) else {}
+
+
 @dataclass(frozen=True)
 class ZohoField:
     api_name: str
@@ -58,9 +63,9 @@ class ZohoField:
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> ZohoField:
         data_type = str(data.get("data_type") or "")
-        formula = data.get("formula") if isinstance(data.get("formula"), dict) else {}
-        rollup = data.get("rollup_summary") if isinstance(data.get("rollup_summary"), dict) else {}
-        assoc = data.get("associated_module") if isinstance(data.get("associated_module"), dict) else {}
+        formula = _as_dict(data.get("formula"))
+        rollup = _as_dict(data.get("rollup_summary"))
+        assoc = _as_dict(data.get("associated_module"))
         associated = assoc.get("module") or assoc.get("api_name")
         if not associated and data_type == "subform" and isinstance(data.get("subform"), dict):
             associated = data["subform"].get("module")  # shape used by older API versions

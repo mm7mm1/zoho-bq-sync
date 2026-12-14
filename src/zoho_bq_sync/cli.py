@@ -153,7 +153,7 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
     _, metadata, records = build_zoho(settings)
     warehouse = build_warehouse(settings)
     include = args.modules or list(settings.sync.modules)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for module in select_modules(metadata.list_modules(), include, settings.sync.exclude_modules):
         state = warehouse.load_state(module.api_name)
         if state is None:

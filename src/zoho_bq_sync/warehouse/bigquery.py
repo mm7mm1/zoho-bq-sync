@@ -38,7 +38,14 @@ CONCURRENT_UPDATE_MARKERS = ("concurrent update", "could not serialize access")
 
 def to_schema_field(column: Column, *, force_nullable: bool = False) -> bigquery.SchemaField:
     mode = NULLABLE if force_nullable and column.mode == REQUIRED else column.mode
-    return bigquery.SchemaField(column.name, column.type, mode=mode, description=column.description)
+    # None is passed through as before; the library's own description property is Optional[str],
+    # only this parameter's annotation leaves None out.
+    return bigquery.SchemaField(
+        column.name,
+        column.type,
+        mode=mode,
+        description=column.description,  # type: ignore[arg-type]
+    )
 
 
 def to_schema(columns: Sequence[Column]) -> list[bigquery.SchemaField]:
