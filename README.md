@@ -1,5 +1,7 @@
 # zoho-bq-sync
 
+[![CI](https://github.com/mm7mm1/zoho-bq-sync/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mm7mm1/zoho-bq-sync/actions/workflows/ci.yml)
+
 Zoho CRM (REST API v8) to Google BigQuery replication for a demo business: an agency that
 organizes international weddings and civil marriages. Zoho CRM is the operational system.
 BigQuery is the analytical warehouse.
@@ -123,7 +125,7 @@ The live BigQuery test runs the generated SQL against a temporary dataset.
 
 ## Status and honest limitations
 
-- Verified here: 134 unit tests pass on Python 3.11.
+- Verified here: 134 unit tests pass on Python 3.11 and 3.14, and CI runs them on every pull request.
 - Not yet verified: the live integration tests, the Docker build and the GCP deployment.
   Run them in your project first, following [docs/demo_walkthrough.md](docs/demo_walkthrough.md).
 - Zoho API behaviour that cannot be proven from the docs (e.g. whether an edit to a subform row
