@@ -14,8 +14,9 @@ import argparse
 import json
 import logging
 import sys
-from datetime import datetime, timezone
-from typing import Any, Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 from .config import Settings, load_settings
 from .errors import SyncError
@@ -35,7 +36,7 @@ def _parse_ts(value: str) -> datetime:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         raise argparse.ArgumentTypeError(f"not an ISO 8601 datetime: {value!r}") from None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _csv(value: str) -> list[str]:
@@ -163,7 +164,7 @@ def cmd_freshness(args: argparse.Namespace) -> int:
     settings = load_settings(require_zoho=False)
     configure_logging(settings.log_level, settings.log_format)
     warehouse = build_warehouse(settings)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     states = warehouse.read_states()
     report = []
     stale = not states

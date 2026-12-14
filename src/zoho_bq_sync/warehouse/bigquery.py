@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Sequence
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from google.api_core import exceptions as gexc
 from google.cloud import bigquery
@@ -158,7 +159,7 @@ class BigQueryWarehouse:
     def _stage(self, name: str, columns: Sequence[Column], rows: Sequence[dict[str, Any]]) -> str:
         table_id = self._table_id(name, self.settings.staging_dataset)
         table = bigquery.Table(table_id, schema=to_schema(columns))
-        table.expires = datetime.now(timezone.utc) + timedelta(hours=self.settings.staging_expiration_hours)
+        table.expires = datetime.now(UTC) + timedelta(hours=self.settings.staging_expiration_hours)
         table.labels = dict(LABELS)
         self.client.create_table(table)
         if rows:

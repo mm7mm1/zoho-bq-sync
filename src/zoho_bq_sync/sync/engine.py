@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Protocol, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 
 from ..config import SyncSettings
 from ..errors import ConfigError, ReconciliationError, SyncError, ZohoApiError
@@ -39,16 +40,16 @@ class MetadataSource(Protocol):
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def new_run_id(ts: datetime) -> str:
     # Starts with a letter and has only [A-Za-z0-9_]: reused verbatim in staging table names.
-    return f"r{ts.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}_{secrets.token_hex(3)}"
+    return f"r{ts.astimezone(UTC):%Y%m%dT%H%M%SZ}_{secrets.token_hex(3)}"
 
 
 def _iso(value: datetime | None) -> str | None:
-    return value.astimezone(timezone.utc).isoformat() if value else None
+    return value.astimezone(UTC).isoformat() if value else None
 
 
 @dataclass
@@ -337,7 +338,7 @@ class SyncEngine:
         for spec in child_specs:
             rows: list[dict[str, Any]] = []
             per_parent: dict[str, int] = {}
-            for record, parent_row in zip(extraction.records, parent_rows):
+            for record, parent_row in zip(extraction.records, parent_rows, strict=True):
                 version = parent_row.get(parent_spec.version_column) if parent_spec.version_column else None
                 child_rows = to_child_rows(record, spec, self._ctx, version)
                 per_parent[parent_row["id"]] = len(child_rows)

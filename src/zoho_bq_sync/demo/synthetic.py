@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import random
 import unicodedata
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -118,7 +118,7 @@ def generate_booking(rng: random.Random, number: int) -> dict[str, Any]:
     ceremony_type = typical_type if rng.random() < 0.75 else rng.choice(CEREMONY_TYPES)
     wedding_date = date(2027, 1, 1) + timedelta(days=rng.randint(30, 330))
     guest_count = rng.choice((2, 2, 4, 8, 12, 20, 35, 60))
-    consultation = datetime.combine(wedding_date - timedelta(days=rng.randint(60, 180)), time(rng.randint(8, 17), rng.choice((0, 30))), tzinfo=timezone.utc)
+    consultation = datetime.combine(wedding_date - timedelta(days=rng.randint(60, 180)), time(rng.randint(8, 17), rng.choice((0, 30))), tzinfo=UTC)
 
     # Civil marriages always carry the legal paperwork; the rest is a random mix.
     picks: list[int] = [0, 1, 2] if ceremony_type == "Civil Marriage" else []

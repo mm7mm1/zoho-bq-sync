@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 import requests
@@ -33,7 +33,7 @@ def test_auth_header_url_and_server_time():
     call = session.calls[0]
     assert call["url"] == "https://www.zohoapis.com/crm/v8/Leads"
     assert call["headers"]["Authorization"] == "Zoho-oauthtoken tok-1"
-    assert response.server_time == datetime(2026, 11, 17, 10, 0, tzinfo=timezone.utc)
+    assert response.server_time == datetime(2026, 11, 17, 10, 0, tzinfo=UTC)
 
 
 def test_429_honours_retry_after():

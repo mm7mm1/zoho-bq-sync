@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .model import BOOL, DATE, FLOAT64, INT64, NULLABLE, NUMERIC, REPEATED, STRING, TIMESTAMP, Kind
 from ..zoho.metadata import ZohoField
+from .model import BOOL, DATE, FLOAT64, INT64, NULLABLE, NUMERIC, REPEATED, STRING, TIMESTAMP, Kind
 
 SCALAR_TYPES: dict[str, str] = {
     "text": STRING,

@@ -9,9 +9,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Protocol, Sequence
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from ..logging_setup import log_event
 from ..zoho.records import MODIFIED_TIME, RecordPage, parse_zoho_datetime
@@ -58,7 +59,7 @@ def extract_module(
     since: datetime | None,
     until: datetime | None,
     version_field: str | None = MODIFIED_TIME,
-    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Extraction:
     if requires_record_fetch:
         chunks = [[version_field or list_fields[0]]]

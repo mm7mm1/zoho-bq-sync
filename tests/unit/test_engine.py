@@ -1,16 +1,15 @@
 """End-to-end orchestration on MOCK Zoho + in-memory warehouse (no network)."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tests.fakes import FakeClock, FakeMetadata, FakeRecords, InMemoryWarehouse, zf
 from zoho_bq_sync.config import SyncSettings
-from zoho_bq_sync.errors import SafetyCheckError
 from zoho_bq_sync.sync.engine import SyncEngine, SyncRunFailed
 from zoho_bq_sync.zoho.metadata import ZohoModule
 
-UTC = timezone.utc
+UTC = UTC
 MODULE = "Wedding_Bookings"
 SETTINGS = SyncSettings(modules=(MODULE,), overlap_seconds=300, table_name_overrides={"Booked_Services": "wedding_bookings_services"})
 

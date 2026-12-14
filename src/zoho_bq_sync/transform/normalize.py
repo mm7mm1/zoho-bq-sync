@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Iterable
+from datetime import UTC, datetime
+from typing import Any
 
 from ..errors import CoercionError
 from ..schema.builder import CHILD_VERSION_COLUMN, PARENT_FK
@@ -19,7 +20,7 @@ class RunContext:
 
     @property
     def run_ts_iso(self) -> str:
-        return self.run_ts.astimezone(timezone.utc).isoformat()
+        return self.run_ts.astimezone(UTC).isoformat()
 
 
 def _project(value: Any, kind: str) -> Any:

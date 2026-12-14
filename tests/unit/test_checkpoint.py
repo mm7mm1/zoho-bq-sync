@@ -1,10 +1,10 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from zoho_bq_sync.sync.checkpoint import PageMeta, compute_safe_checkpoint
 from zoho_bq_sync.sync.engine import decide_mode
 from zoho_bq_sync.warehouse.base import SyncState
 
-UTC = timezone.utc
+UTC = UTC
 T0 = datetime(2026, 11, 17, 10, 0, tzinfo=UTC)
 
 

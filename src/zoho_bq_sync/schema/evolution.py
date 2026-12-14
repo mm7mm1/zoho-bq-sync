@@ -13,8 +13,8 @@ Columns are never dropped or renamed automatically.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from typing import Sequence
 
 from ..errors import SchemaConflictError
 from .model import NULLABLE, REPEATED, REQUIRED, STRING, Column, TableSpec

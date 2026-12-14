@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from zoho_bq_sync.errors import SafetyCheckError
 from zoho_bq_sync.schema.evolution import ExistingColumn
@@ -14,7 +15,7 @@ from zoho_bq_sync.warehouse.base import ApplyBatch, ApplyStats, SyncState
 from zoho_bq_sync.zoho.metadata import ZohoField, ZohoModule
 from zoho_bq_sync.zoho.records import RecordPage, parse_zoho_datetime
 
-UTC = timezone.utc
+UTC = UTC
 
 
 # -- HTTP level ------------------------------------------------------------------------------

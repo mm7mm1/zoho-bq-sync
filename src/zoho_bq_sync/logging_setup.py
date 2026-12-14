@@ -11,10 +11,13 @@ import contextvars
 import json
 import logging
 import sys
-from datetime import datetime, timezone
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any
 
-_context: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar("log_context", default={})
+# Read-only default: every context shares it, so a stray in-place update must fail, not leak fields.
+_context: contextvars.ContextVar[Mapping[str, Any]] = contextvars.ContextVar("log_context", default=MappingProxyType({}))
 
 
 def bind_context(**fields: Any) -> None:
@@ -37,7 +40,7 @@ class JsonFormatter(logging.Formatter):
         payload: dict[str, Any] = {
             "severity": record.levelname,
             "message": record.getMessage(),
-            "time": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "logger": record.name,
         }
         ctx = _context.get()
@@ -57,7 +60,7 @@ class TextFormatter(logging.Formatter):
     """Human-friendly format for local runs and the live demo."""
 
     def format(self, record: logging.LogRecord) -> str:
-        ts = datetime.fromtimestamp(record.created, timezone.utc).strftime("%H:%M:%S")
+        ts = datetime.fromtimestamp(record.created, UTC).strftime("%H:%M:%S")
         fields = dict(_context.get())
         fields.update(getattr(record, "fields", None) or {})
         fields.pop("event", None)

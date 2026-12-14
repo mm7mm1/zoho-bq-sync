@@ -14,9 +14,9 @@ pages is still merged (idempotently); the next run simply re-reads from the safe
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Sequence
 
 
 @dataclass(frozen=True)

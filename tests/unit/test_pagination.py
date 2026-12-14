@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -8,7 +8,7 @@ from zoho_bq_sync.sync.extract import extract_module, split_field_chunks
 from zoho_bq_sync.zoho.client import ZohoClient
 from zoho_bq_sync.zoho.records import RecordsClient, format_zoho_datetime
 
-UTC = timezone.utc
+UTC = UTC
 DATE = {"Date": "Tue, 17 Nov 2026 10:00:00 GMT"}
 
 

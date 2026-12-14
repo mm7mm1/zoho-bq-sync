@@ -1,6 +1,6 @@
 """BigQuery adapter wiring with a mocked google-cloud-bigquery client (no GCP calls)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -17,7 +17,7 @@ from zoho_bq_sync.warehouse.bigquery import BigQueryWarehouse
 SETTINGS = BigQuerySettings(project="demo-proj", dataset="zoho_crm", staging_dataset="zoho_crm_staging", location="EU")
 PARENT = TableSpec("wedding_bookings", "Wedding_Bookings", (Column("id", "STRING", "REQUIRED"), Column("modified_time", "TIMESTAMP"), Column("_is_deleted", "BOOL")), version_column="modified_time")
 CHILD = TableSpec("wedding_bookings_services", "Booked_Services", (Column("id", "STRING", "REQUIRED"), Column("parent_id", "STRING", "REQUIRED"), Column("_parent_modified_time", "TIMESTAMP")), version_column="_parent_modified_time", parent_key="parent_id", subform_field="Booked_Services")
-RUN_TS = datetime(2026, 11, 17, 10, tzinfo=timezone.utc)
+RUN_TS = datetime(2026, 11, 17, 10, tzinfo=UTC)
 
 
 def batch(**kw):

@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -10,7 +10,7 @@ from zoho_bq_sync.schema.model import Column
 from zoho_bq_sync.transform.coerce import coerce_value
 from zoho_bq_sync.transform.normalize import RunContext, to_child_rows, to_parent_row
 
-CTX = RunContext("r20261117T100000Z_abc123", datetime(2026, 11, 17, 10, 0, tzinfo=timezone.utc))
+CTX = RunContext("r20261117T100000Z_abc123", datetime(2026, 11, 17, 10, 0, tzinfo=UTC))
 
 PLAN = build_module_plan(
     "Wedding_Bookings",

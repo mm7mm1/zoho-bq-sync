@@ -8,7 +8,7 @@ and by BigQuery for pseudo-columns (_PARTITIONTIME, _TABLE_...).
 from __future__ import annotations
 
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 MAX_COLUMN_LENGTH = 300
 _INVALID_CHARS = re.compile(r"[^a-z0-9_]")

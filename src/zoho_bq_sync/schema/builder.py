@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
+from ..zoho.metadata import ZohoField
+from ..zoho.records import MODIFIED_TIME
 from .model import BOOL, INT64, REQUIRED, STRING, TIMESTAMP, Column, Kind, ModulePlan, TableSpec
 from .naming import NameAllocator, assert_safe_identifier, normalize_identifier
 from .type_mapping import DETAIL_ONLY_TYPES, map_field
-from ..zoho.metadata import ZohoField
-from ..zoho.records import MODIFIED_TIME
 
 PARENT_FK = "parent_id"
 CHILD_VERSION_COLUMN = "_parent_modified_time"

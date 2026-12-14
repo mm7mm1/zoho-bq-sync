@@ -6,8 +6,8 @@ assert_safe_identifier; values (run id, timestamps, checkpoints) are always para
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 from ..schema.model import TableSpec
 from ..schema.naming import assert_safe_identifier

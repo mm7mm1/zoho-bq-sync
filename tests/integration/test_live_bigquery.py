@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -24,7 +24,7 @@ from zoho_bq_sync.transform.normalize import RunContext, to_child_rows, to_paren
 from zoho_bq_sync.warehouse.base import ApplyBatch, ChildBatch, SyncState  # noqa: E402
 from zoho_bq_sync.zoho.metadata import ZohoField  # noqa: E402
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def f(api, dt, fid, **kw):
@@ -61,7 +61,7 @@ def _apply(wh, plan, records, run_no, *, deleted=(), checkpoint=None, mode="incr
     ts = datetime(2026, 11, 17, 10, tzinfo=UTC) + timedelta(minutes=run_no)
     ctx = RunContext(f"r20261117T10000{run_no}Z_it", ts)
     parent_rows = [to_parent_row(r, plan.parent, ctx, ["Booked_Services"]) for r in records]
-    child_rows = [row for r, p in zip(records, parent_rows) for row in to_child_rows(r, plan.children[0], ctx, p["modified_time"])]
+    child_rows = [row for r, p in zip(records, parent_rows, strict=True) for row in to_child_rows(r, plan.children[0], ctx, p["modified_time"])]
     return wh.apply_batch(
         ApplyBatch(
             module="Wedding_Bookings",

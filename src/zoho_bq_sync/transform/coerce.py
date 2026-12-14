@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Any
 
@@ -122,7 +122,7 @@ def _scalar(value: Any, bq_type: str) -> Any:
             except ValueError:
                 raise CoercionError(f"{value!r} is not an ISO 8601 datetime") from None
         if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc).isoformat()
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC).isoformat()
 
     raise CoercionError(f"Unsupported BigQuery type {bq_type}")

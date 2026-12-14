@@ -80,7 +80,7 @@ def cmd_create(_metadata: Any, _records: Any, client: Any, args: argparse.Namesp
     for start in range(0, len(bookings), 100):  # insert API: max 100 records per call
         response = client.post(MODULE, json={"data": bookings[start : start + 100], "trigger": []})
         created.extend(_check_results(response.body, "insert"))
-    for booking, record_id in zip(bookings, created):
+    for booking, record_id in zip(bookings, created, strict=True):
         print(f"{record_id}  {booking['Name']}  services={len(booking[SUBFORM])}")
     return 0
 
