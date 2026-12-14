@@ -113,6 +113,7 @@ python -m zoho_bq_sync sync --summary
 
 ```bash
 python -m pytest tests -q                                   # unit (default, mocked)
+ruff check . && ruff format --check .                      # lint and format, also in CI
 RUN_LIVE_TESTS=1 python -m pytest -m integration tests/integration/test_live_zoho.py
 RUN_LIVE_TESTS=1 BQ_TEST_PROJECT=<project> python -m pytest -m integration tests/integration/test_live_bigquery.py
 ```
