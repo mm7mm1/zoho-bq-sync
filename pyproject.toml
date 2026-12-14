@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff==0.17.7"]
+dev = ["pytest>=8,<10", "ruff==0.17.7", "mypy==2.4.1", "types-requests==2.33.0.20261030"]
 
 [project.scripts]
 zoho-bq-sync = "zoho_bq_sync.cli:main"
@@ -37,3 +37,11 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+files = ["src", "scripts"]
+mypy_path = "src"
+python_version = "3.11"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
