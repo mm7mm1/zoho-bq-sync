@@ -39,7 +39,8 @@ flowchart LR
   JOB -->|JSON stdout| LOG[Cloud Logging] --> MON[Log metrics + alerts]
 ```
 
-More diagrams and the design rationale are in [docs/architecture.md](docs/architecture.md).
+More diagrams are in [docs/architecture.md](docs/architecture.md), and the design decisions with
+their costs in [docs/decisions.md](docs/decisions.md).
 
 ## Repository layout
 
@@ -76,7 +77,7 @@ sql/demo, sql/monitoring
 deploy/                GCP setup, Cloud Run Job, Scheduler, monitoring
 tests/unit             mocked, fast
 tests/integration      live Zoho / BigQuery, opt-in
-docs/                  architecture, Zoho API notes, setup, deployment, demo, Q&A
+docs/                  architecture, decisions, Zoho API notes, setup, deployment, demo, Q&A
 ```
 
 ## Quick start (local)
