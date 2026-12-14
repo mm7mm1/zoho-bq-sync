@@ -66,6 +66,7 @@ def cmd_check(metadata: Any, _records: Any, _client: Any, _args: argparse.Namesp
     if missing or sub_missing:
         print(f"Missing in {MODULE}: {missing}\nMissing in {SUBFORM}: {sub_missing}\nSee docs/zoho_setup.md")
         return 1
+    assert subform is not None  # a missing subform returned above
     print(
         f"OK: {MODULE} has all {len(PARENT_FIELDS)} fields and subform {SUBFORM} (module {subform.associated_module})"
     )

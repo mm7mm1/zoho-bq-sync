@@ -25,6 +25,21 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
 
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      # The runtime libraries are installed so mypy checks calls against the real BigQuery client types.
+      - run: pip install -r requirements-dev.txt
+      - run: mypy
+
   unit-tests:
     runs-on: ubuntu-latest
     strategy:

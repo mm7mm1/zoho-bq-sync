@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 from ..schema.evolution import ExistingColumn
 from ..schema.model import REQUIRED, STRING, TIMESTAMP, Column, TableSpec
@@ -47,16 +47,22 @@ class ApplyBatch:
     new_state: SyncState
 
 
+class DmlTotals(TypedDict):
+    inserted: int
+    updated: int
+    deleted: int
+
+
 @dataclass
 class ApplyStats:
     statements: list[dict[str, Any]] = field(default_factory=list)
 
-    def summary(self) -> dict[str, int]:
-        totals = {"inserted": 0, "updated": 0, "deleted": 0}
-        for stmt in self.statements:
-            for key in totals:
-                totals[key] += int(stmt.get(key) or 0)
-        return totals
+    def summary(self) -> DmlTotals:
+        # A TypedDict, so **summary() is checked key by key against log_event's own parameters.
+        def total(key: str) -> int:
+            return sum(int(stmt.get(key) or 0) for stmt in self.statements)
+
+        return {"inserted": total("inserted"), "updated": total("updated"), "deleted": total("deleted")}
 
 
 DELETED_COLUMNS: tuple[Column, ...] = (
