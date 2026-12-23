@@ -47,8 +47,8 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
 | Kind | Mechanism |
 |---|---|
 | Record deleted in Zoho | Deleted-records API every incremental run. The record is soft-deleted, its subform rows are cascaded, and a restored-then-edited record is protected by a guard. |
-| Subform row removed | The parent is re-fetched in full. Its active child rows missing from the new array are soft-deleted. |
-| Deletion older than retention, or missed | `sync --full` soft-deletes every row absent from Zoho. The run is blocked if more than `MAX_DELETE_FRACTION` of active rows would be deleted. The step is skipped if pagination drift was detected. |
+| Subform row removed | The parent is re-fetched in full. Its active child rows missing from the new array are soft-deleted. The run is blocked if that is at least 20 rows and more than `MAX_DELETE_FRACTION` of the subform table. |
+| Deletion older than retention, or missed | `sync --full` soft-deletes every row absent from Zoho, except rows that changed after it started. The run is blocked if more than `MAX_DELETE_FRACTION` of active rows would be deleted. The step is skipped if pagination drift was detected; the next incremental run then reads the deletions since the last check. |
 | Restored from recycle bin | Picked up if the restore changes `Modified_Time`. Otherwise the next `--full` fixes it. |
 
 ## Rate limits and credits

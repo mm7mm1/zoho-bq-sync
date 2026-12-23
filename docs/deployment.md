@@ -58,7 +58,10 @@ The declarative alternative to `deploy_job.sh` is
 - `--task-timeout 3600s`. Increase it for big initial loads, or use Bulk Read (see zoho_api_notes.md).
 - Overlapping executions (a manual run during the scheduled one) are safe. Concurrent
   transactions on the same table abort one side, which is retried. Versioned MERGE prevents
-  stale overwrites.
+  stale overwrites, and a full resync does not soft-delete rows that were written, or changed in
+  Zoho, after it started.
+- Changing `TABLE_NAME_OVERRIDES` makes the next run a full load of the module into the new table. The
+  old table stays as it was.
 
 ## Logging and freshness monitoring
 

@@ -12,7 +12,15 @@ from zoho_bq_sync.config import BigQuerySettings
 from zoho_bq_sync.errors import SafetyCheckError
 from zoho_bq_sync.schema.model import Column, TableSpec
 from zoho_bq_sync.warehouse.base import ApplyBatch, ChildBatch, SyncState
-from zoho_bq_sync.warehouse.bigquery import BigQueryWarehouse
+from zoho_bq_sync.warehouse.bigquery import BigQueryWarehouse, to_schema
+from zoho_bq_sync.warehouse.ops import (
+    RECONCILIATION_COLUMNS,
+    RECONCILIATION_TABLE,
+    RUNS_COLUMNS,
+    RUNS_TABLE,
+    STATE_COLUMNS,
+    STATE_TABLE,
+)
 
 SETTINGS = BigQuerySettings(project="demo-proj", dataset="zoho_crm", staging_dataset="zoho_crm_staging", location="EU")
 PARENT = TableSpec(
@@ -56,14 +64,17 @@ def batch(**kw):
     return ApplyBatch(**defaults)
 
 
-def make_client(guard_rows=None):
+def make_client(guard_rows=None, child_guard_rows=None):
     client = MagicMock()
     script_job = MagicMock(job_id="job-1")
+    client.guards = []
 
     def query(sql, job_config=None):
         job = MagicMock(job_id="q")
         if sql.startswith("SELECT COUNT(*) AS active_rows"):
-            job.result.return_value = guard_rows or [{"active_rows": 0, "would_delete": 0}]
+            client.guards.append((sql, job_config))
+            rows = child_guard_rows if "FROM `demo-proj.zoho_crm.wedding_bookings_services`" in sql else guard_rows
+            job.result.return_value = rows or [{"active_rows": 0, "would_delete": 0}]
             return job
         client.scripts.append((sql, job_config))
         return script_job
@@ -111,6 +122,63 @@ def test_full_resync_guard_blocks_mass_delete_before_transaction():
     with pytest.raises(SafetyCheckError):
         wh.apply_batch(batch(mode="full", soft_delete_missing=True))
     assert client.scripts == [] and client.delete_table.call_count == 0  # staging kept for debugging
+
+
+@pytest.mark.parametrize("mode", ["full", "incremental"])
+def test_guard_covers_child_tables_in_every_mode(mode):
+    client = make_client(child_guard_rows=[{"active_rows": 30, "would_delete": 20}])
+    with pytest.raises(SafetyCheckError, match=f"This {mode} run would soft-delete 20 of 30"):
+        BigQueryWarehouse(SETTINGS, client=client).apply_batch(batch(mode=mode, soft_delete_missing=mode == "full"))
+    assert client.scripts == []
+    guard_sql, config = client.guards[-1]
+    # A full run also drops children of parents that are gone; the others touch only re-read parents.
+    assert ("@run_ts" in guard_sql) == (mode == "full")
+    assert ("wedding_bookings__r20261117T100000Z_abc123` GROUP BY id) AS P" in guard_sql) == (mode == "incremental")
+    assert config.query_parameters[0].value == RUN_TS
+
+
+def test_guard_lets_a_small_child_table_lose_its_rows():
+    client = make_client(child_guard_rows=[{"active_rows": 19, "would_delete": 19}])
+    BigQueryWarehouse(SETTINGS, client=client).apply_batch(batch())
+    assert len(client.scripts) == 1
+
+
+def test_state_columns_are_added_to_a_table_from_an_older_version():
+    old = [c for c in STATE_COLUMNS if c.name not in ("child_tables", "full_sync_pending")]
+    tables = {STATE_TABLE: old, RUNS_TABLE: RUNS_COLUMNS, RECONCILIATION_TABLE: RECONCILIATION_COLUMNS}
+    client = MagicMock()
+    schemas = {name: SimpleNamespace(schema=to_schema(columns)) for name, columns in tables.items()}
+    client.get_table.side_effect = lambda table_id: schemas[table_id.rsplit(".", 1)[1]]
+    BigQueryWarehouse(SETTINGS, client=client).ensure_ops_tables()
+    assert [f.name for f in schemas[STATE_TABLE].schema] == [c.name for c in STATE_COLUMNS]
+    client.update_table.assert_called_once_with(schemas[STATE_TABLE], ["schema"])
+    client.create_table.assert_not_called()
+
+
+@pytest.mark.parametrize("stored,expected", [(None, None), ("", ()), ("a,b", ("a", "b"))])
+def test_child_tables_round_trip_and_unknown_differs_from_none(stored, expected):
+    client = MagicMock()
+    client.query.return_value.result.return_value = [
+        {"module": "Deals", "table_name": "deals", "child_tables": stored, "full_sync_pending": "why"}
+    ]
+    state = BigQueryWarehouse(SETTINGS, client=client).load_state("Deals")
+    assert state.child_tables == expected and state.full_sync_pending == "why"
+
+    client = make_client()
+    new_state = SyncState("Deals", "deals", child_tables=("a", "b"))
+    BigQueryWarehouse(SETTINGS, client=client).apply_batch(batch(mode="window", new_state=new_state))
+    params = {p.name: p.value for p in client.scripts[0][1].query_parameters}
+    assert params["child_tables"] == "a,b" and params["mode"] == "window"
+
+
+def test_pending_full_sync_is_written_to_the_state_row():
+    client = make_client()
+    BigQueryWarehouse(SETTINGS, client=client).mark_full_sync_pending("Deals", "new table")
+    ((statement, config),) = client.scripts
+    assert statement == (
+        "UPDATE `demo-proj.zoho_crm._sync_state` SET full_sync_pending = @reason WHERE module = @module"
+    )
+    assert {p.name: p.value for p in config.query_parameters} == {"module": "Deals", "reason": "new table"}
 
 
 def test_concurrent_update_is_retried():

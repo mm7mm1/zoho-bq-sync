@@ -11,7 +11,7 @@ from typing import Any
 from zoho_bq_sync.errors import SafetyCheckError
 from zoho_bq_sync.schema.evolution import ExistingColumn
 from zoho_bq_sync.schema.model import Column, TableSpec
-from zoho_bq_sync.warehouse.base import ApplyBatch, ApplyStats, SyncState
+from zoho_bq_sync.warehouse.base import MIN_GUARDED_CHILD_DELETES, ApplyBatch, ApplyStats, SyncState
 from zoho_bq_sync.zoho.metadata import ZohoField, ZohoModule
 from zoho_bq_sync.zoho.records import RecordPage, parse_zoho_datetime
 
@@ -233,6 +233,10 @@ class InMemoryWarehouse:
     def read_states(self) -> list[SyncState]:
         return list(self.states.values())
 
+    def mark_full_sync_pending(self, module: str, reason: str) -> None:
+        self.writes += 1
+        self.states[module] = replace(self.states[module], full_sync_pending=reason)
+
     # data
     def rows(self, table: str) -> dict[str, dict[str, Any]]:
         return self.tables[table]["rows"]
@@ -272,6 +276,38 @@ class InMemoryWarehouse:
                         continue  # stale same-version replay must not revive a soft-deleted row
             existing.update(row)
 
+    @staticmethod
+    def _missing(
+        rows: dict[str, dict[str, Any]], staged_ids: set[str], version: str | None, run_ts: datetime
+    ) -> list[str]:
+        """Active rows absent from a full read that is recent enough to speak for them."""
+        missing = []
+        for key, row in rows.items():
+            stamps = [_ts(row.get("_synced_at")), _ts(row.get(version)) if version else None]
+            if not row.get("_is_deleted") and key not in staged_ids and all(t is None or t < run_ts for t in stamps):
+                missing.append(key)
+        return missing
+
+    @staticmethod
+    def _removed_children(
+        rows: dict[str, dict[str, Any]], child_ids: set[str], parents: dict[str, dict[str, Any]], pv: str | None
+    ) -> list[str]:
+        """Active child rows that a re-read parent no longer has."""
+        removed = []
+        for key, row in rows.items():
+            parent = parents.get(row["parent_id"])
+            if row.get("_is_deleted") or parent is None or key in child_ids:
+                continue
+            row_version, read_version = _ts(row.get("_parent_modified_time")), _ts(parent.get(pv)) if pv else None
+            if row_version is None or read_version is None or read_version >= row_version:
+                removed.append(key)
+        return removed
+
+    @staticmethod
+    def _guard(would_delete: int, active: int, batch: ApplyBatch, min_deletes: int = 1) -> None:
+        if would_delete >= min_deletes and would_delete / active > batch.max_delete_fraction:
+            raise SafetyCheckError(f"would soft-delete {would_delete} of {active}")
+
     def apply_batch(self, batch: ApplyBatch) -> ApplyStats:
         if self.fail_next_apply is not None:
             exc, self.fail_next_apply = self.fail_next_apply, None
@@ -279,44 +315,41 @@ class InMemoryWarehouse:
         snapshot = copy.deepcopy(self.tables)
         parent = snapshot[batch.parent_spec.name]["rows"]
         pv = batch.parent_spec.version_column
-        staged_ids = {r["id"] for r in batch.parent_rows}
+        staged_parent = {r["id"]: r for r in batch.parent_rows}
+        staged_ids = set(staged_parent)
+        soft_deleted = dict(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
 
         if batch.soft_delete_missing:
-            active = [k for k, v in parent.items() if not v.get("_is_deleted")]
-            would = [k for k in active if k not in staged_ids]
-            if active and len(would) / len(active) > batch.max_delete_fraction:
-                raise SafetyCheckError(f"would soft-delete {len(would)} of {len(active)}")
+            self._guard(
+                len(self._missing(parent, staged_ids, pv, batch.run_ts)),
+                self.count_active(batch.parent_spec.name),
+                batch,
+            )
+        for child in batch.children if batch.parent_rows or batch.soft_delete_missing else ():
+            rows, child_ids = snapshot[child.spec.name]["rows"], {r["id"] for r in child.rows}
+            if batch.soft_delete_missing:
+                would = self._missing(rows, child_ids, child.spec.version_column, batch.run_ts)
+            else:
+                would = self._removed_children(rows, child_ids, staged_parent, pv)
+            self._guard(len(would), self.count_active(child.spec.name), batch, MIN_GUARDED_CHILD_DELETES)
 
         before = {k: dict(v) for k, v in parent.items()}
-        staged_parent = {r["id"]: r for r in batch.parent_rows}
         if batch.parent_rows or batch.soft_delete_missing:
             self._upsert(parent, batch.parent_rows, pv)
             if batch.soft_delete_missing:
-                for k, v in parent.items():
-                    if not v.get("_is_deleted") and k not in staged_ids:
-                        v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
+                for k in self._missing(parent, staged_ids, pv, batch.run_ts):
+                    parent[k].update(soft_deleted)
             for child in batch.children:
-                rows = snapshot[child.spec.name]["rows"]
+                rows, child_ids = snapshot[child.spec.name]["rows"], {r["id"] for r in child.rows}
                 self._upsert(rows, child.rows, child.spec.version_column)
-                child_ids = {r["id"] for r in child.rows}
-                for k, v in rows.items():
-                    p = staged_parent.get(v["parent_id"])
-                    if v.get("_is_deleted") or p is None or k in child_ids:
-                        continue
-                    if (
-                        pv
-                        and _ts(v.get("_parent_modified_time"))
-                        and _ts(p.get(pv))
-                        and _ts(p.get(pv)) < _ts(v.get("_parent_modified_time"))
-                    ):
-                        continue
-                    v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
-                    if pv and p.get(pv):
-                        v["_parent_modified_time"] = p[pv]
+                for k in self._removed_children(rows, child_ids, staged_parent, pv):
+                    read_version = staged_parent[rows[k]["parent_id"]].get(pv) if pv else None
+                    rows[k].update(soft_deleted)
+                    if read_version:
+                        rows[k]["_parent_modified_time"] = read_version
                 if batch.soft_delete_missing:
-                    for k, v in rows.items():
-                        if not v.get("_is_deleted") and k not in child_ids:
-                            v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
+                    for k in self._missing(rows, child_ids, child.spec.version_column, batch.run_ts):
+                        rows[k].update(soft_deleted)
 
         deleted_at: dict[str, datetime | None] = {}
         for d in batch.deleted:
@@ -341,7 +374,14 @@ class InMemoryWarehouse:
         inserted = len([k for k in parent if k not in before])
         updated = len([k for k in parent if k in before and parent[k] != before[k]])
         self.tables = snapshot
-        self.states[batch.module] = replace(batch.new_state, updated_at=batch.run_ts)
+        stored = self.states.get(batch.module)
+        self.states[batch.module] = replace(
+            batch.new_state,
+            # Both come from the stored row, as in upsert_state_sql: a replay is not a sync up to now, and
+            # only a full run settles a pending full read.
+            updated_at=batch.run_ts if batch.mode != "window" else (stored.updated_at if stored else None),
+            full_sync_pending=stored.full_sync_pending if stored and batch.mode != "full" else None,
+        )
         self.writes += 1
         return ApplyStats([{"statement_type": "MERGE", "inserted": inserted, "updated": updated, "deleted": 0}])
 

@@ -37,15 +37,19 @@ sequenceDiagram
   participant B as BigQuery
   E->>Z: GET settings/fields?module=Wedding_Bookings
   E->>Z: GET settings/fields?module=Booked_Services (subform)
-  E->>B: get_table schema
-  E->>B: create table / ADD COLUMN / ALTER COLUMN SET DATA TYPE (additive DDL)
   E->>B: SELECT _sync_state (checkpoint)
+  E->>B: get_table schema
+  opt a target table is new or changed, or a backfill is due
+    E->>B: UPDATE _sync_state SET full_sync_pending
+  end
+  E->>B: create table / ADD COLUMN / ALTER COLUMN SET DATA TYPE (additive DDL)
   E->>Z: GET Wedding_Bookings?fields=Modified_Time&sort_by=Modified_Time (If-Modified-Since: checkpoint-overlap)
   loop per changed record (subform module)
     E->>Z: GET Wedding_Bookings/{id}
   end
   E->>Z: GET Wedding_Bookings/deleted?type=all (If-Modified-Since)
   E->>B: load jobs -> staging tables (parent, child, deleted)
+  E->>B: SELECT delete guard (child tables, on a full run also the parent)
   E->>B: BEGIN TRANSACTION, MERGE parent, MERGE child, soft-delete removed children, apply deletions + cascade, MERGE _sync_state, COMMIT
   E->>Z: GET Wedding_Bookings/actions/count
   E->>B: reconciliation counts, append _reconciliation and _sync_runs
@@ -86,6 +90,8 @@ erDiagram
     TIMESTAMP last_modified_time "checkpoint"
     TIMESTAMP last_deleted_check
     TIMESTAMP updated_at "last success"
+    STRING child_tables
+    STRING full_sync_pending "why the next run must be full"
   }
 ```
 

@@ -1,10 +1,10 @@
 """Sync orchestration for one run across modules.
 
-Per module: discover fields -> build schema -> evolve tables (additive DDL) -> decide mode
--> extract -> normalize -> fetch deletions -> apply in one transaction (data + checkpoint)
--> reconcile counts -> record run. Modules are isolated: one failing module leaves its
-rows and checkpoint untouched (additive DDL that ran before the transaction may stay),
-the others still sync, and the run exits non-zero.
+Per module: discover fields -> build schema -> record a needed full read -> evolve tables
+(additive DDL) -> decide mode -> extract -> normalize -> fetch deletions -> apply in one
+transaction (data + checkpoint) -> reconcile counts -> record run. Modules are isolated:
+one failing module leaves its rows and checkpoint untouched (additive DDL that ran before
+the transaction may stay), the others still sync, and the run exits non-zero.
 """
 
 from __future__ import annotations
@@ -136,14 +136,39 @@ class SyncRunFailed(SyncError):
         super().__init__(f"{len(report.failed)} module(s) failed in run {report.run_id}: {details}")
 
 
+def full_sync_reason(
+    state: SyncState | None,
+    plan: ModulePlan,
+    changes: Sequence[SchemaChange],
+    backfill_on_new_fields: bool,
+) -> str | None:
+    """Why records older than the checkpoint must be read again, or None.
+
+    The checkpoint belongs to the module, not to its tables: a table that was not a target
+    of the last commit has none of the rows before it."""
+    if state is None:
+        return None  # the first load is full anyway
+    if state.full_sync_pending:
+        return state.full_sync_pending
+    if state.table_name and state.table_name != plan.parent.name:
+        return f"target table changed from {state.table_name} to {plan.parent.name}"
+    new_tables = [c.table for c in changes if c.create]
+    if state.child_tables is not None:
+        new_tables += [c.name for c in plan.children if c.name not in (*state.child_tables, *new_tables)]
+    if new_tables:
+        return f"target table without earlier records: {', '.join(new_tables)}"
+    if backfill_on_new_fields and any(c.added for c in changes):
+        return "backfill of new columns (BACKFILL_ON_NEW_FIELDS)"
+    return None
+
+
 def decide_mode(
     *,
     full_requested: bool,
     window_requested: bool,
     state: SyncState | None,
-    new_columns: Sequence[str],
-    backfill_on_new_fields: bool,
     has_version_field: bool,
+    full_sync_pending: str | None,
 ) -> tuple[str, str]:
     if full_requested:
         return "full", "requested (--full)"
@@ -153,8 +178,8 @@ def decide_mode(
         return "full", "module has no Modified_Time field"
     if state is None or state.last_modified_time is None:
         return "full", "no checkpoint (initial load)"
-    if new_columns and backfill_on_new_fields:
-        return "full", "backfill of new columns (BACKFILL_ON_NEW_FIELDS)"
+    if full_sync_pending:
+        return "full", full_sync_pending
     return "incremental", "checkpoint"
 
 
@@ -179,6 +204,7 @@ class SyncEngine:
         self.run_ts = clock()
         self.run_id = run_id or new_run_id(self.run_ts)
         self._ctx = RunContext(self.run_id, self.run_ts)
+        self._table_owners: dict[str, str] = {}
 
     # -- run ----------------------------------------------------------------------------
     def run(
@@ -252,24 +278,30 @@ class SyncEngine:
         plan = self._discover(module.api_name)
         result.table = plan.parent.name
         result.child_tables = [c.name for c in plan.children]
+        self._claim_tables(plan)
 
-        parent_change = self._evolve(plan.parent, dry_run)
-        child_changes = [self._evolve(c, dry_run) for c in plan.children]
-        for change in [parent_change, *child_changes]:
+        state = self._wh.load_state(module.api_name)
+        changes = [
+            plan_schema_change(spec, self._wh.get_table_columns(spec.name)) for spec in (plan.parent, *plan.children)
+        ]
+        pending = full_sync_reason(state, plan, changes, s.backfill_on_new_fields)
+        if state and pending and pending != state.full_sync_pending and not dry_run:
+            # Recorded before the DDL: if this run fails after it, the next one finds the tables and
+            # columns in place and has nothing else to tell it that old records were never loaded.
+            self._wh.mark_full_sync_pending(module.api_name, pending)
+        for change in changes:
+            self._evolve(change, dry_run)
             if not change.create:
                 result.new_columns.extend(f"{change.table}.{c.name}" for c in change.added)
             result.widened_columns.extend(f"{change.table}.{c}:{old}->{new}" for c, old, new in change.widened)
-        parent_spec = parent_change.effective
-        child_specs = [c.effective for c in child_changes]
+        parent_spec, *child_specs = [c.effective for c in changes]
 
-        state = self._wh.load_state(module.api_name)
         mode, reason = decide_mode(
             full_requested=full,
             window_requested=since is not None or until is not None,
             state=state,
-            new_columns=result.new_columns,
-            backfill_on_new_fields=s.backfill_on_new_fields,
             has_version_field=plan.version_field is not None,
+            full_sync_pending=pending,
         )
         result.mode, result.mode_reason = mode, reason
         result.checkpoint_before = state.last_modified_time if state else None
@@ -336,6 +368,10 @@ class SyncEngine:
         child_batches: list[ChildBatch] = []
         child_expected: dict[str, dict[str, int]] = {}
         for spec in child_specs:
+            without_key = sum(1 for r in extraction.records if spec.subform_field not in r)
+            if without_key:
+                # Read as an empty subform. Zoho does not document leaving the key out, so make it visible.
+                log_event(logger, "subform_missing_in_response", logging.WARNING, table=spec.name, records=without_key)
             rows: list[dict[str, Any]] = []
             per_parent: dict[str, int] = {}
             for record, parent_row in zip(extraction.records, parent_rows, strict=True):
@@ -380,6 +416,7 @@ class SyncEngine:
         new_state = SyncState(
             module=module.api_name,
             table_name=parent_spec.name,
+            child_tables=tuple(c.name for c in child_specs),
             last_modified_time=new_checkpoint,
             last_deleted_check=deleted_checkpoint,
             last_full_sync_at=self.run_ts if mode == "full" else (state.last_full_sync_at if state else None),
@@ -477,49 +514,58 @@ class SyncEngine:
         )
         return plan
 
-    def _evolve(self, spec: TableSpec, dry_run: bool) -> SchemaChange:
-        change = plan_schema_change(spec, self._wh.get_table_columns(spec.name))
+    def _claim_tables(self, plan: ModulePlan) -> None:
+        """Two sources in one table would soft-delete each other's rows on every full run."""
+        for spec in (plan.parent, *plan.children):
+            source = f"{plan.module}.{spec.subform_field}" if spec.subform_field else plan.module
+            owner = self._table_owners.setdefault(spec.name, source)
+            if owner != source:
+                raise ConfigError(
+                    f"{owner} and {source} are both mapped to table {spec.name}; set separate names in "
+                    "TABLE_NAME_OVERRIDES (the key is Module, Subform or Module.Subform)"
+                )
+
+    def _evolve(self, change: SchemaChange, dry_run: bool) -> None:
         if change.create:
             log_event(
                 logger,
                 "table_create_planned" if dry_run else "table_created",
-                table=spec.name,
-                columns=len(spec.columns),
+                table=change.table,
+                columns=len(change.effective.columns),
             )
             if not dry_run:
                 self._wh.create_table(change.effective)
-            return change
+            return
         if change.added:
             log_event(
                 logger,
                 "schema_change_planned" if dry_run else "schema_evolved",
-                table=spec.name,
+                table=change.table,
                 added=[
                     f"{c.name}:{c.type}{' REPEATED' if c.mode == 'REPEATED' else ''} <- {c.source}"
                     for c in change.added
                 ],
             )
             if not dry_run:
-                self._wh.add_columns(spec.name, change.added)
+                self._wh.add_columns(change.table, change.added)
         if change.widened:
-            log_event(logger, "column_widening", table=spec.name, changes=change.widened)
+            log_event(logger, "column_widening", table=change.table, changes=change.widened)
             if not dry_run:
-                self._wh.widen_columns(spec.name, change.widened)
+                self._wh.widen_columns(change.table, change.widened)
         for column, bq_type, zoho_type in change.kept_existing_type:
             log_event(
                 logger,
                 "zoho_type_changed",
                 logging.WARNING,
-                table=spec.name,
+                table=change.table,
                 column=column,
                 bigquery_type=bq_type,
                 zoho_mapped_type=zoho_type,
             )
         if change.orphaned:
             log_event(
-                logger, "columns_not_in_zoho", table=spec.name, columns=change.orphaned, action="kept for history"
+                logger, "columns_not_in_zoho", table=change.table, columns=change.orphaned, action="kept for history"
             )
-        return change
 
     def _reconcile(
         self,

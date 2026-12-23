@@ -61,11 +61,18 @@ allow DDL inside a multi-statement transaction.
 **Decision.** New fields become NULLABLE columns, supported widenings use
 `ALTER COLUMN SET DATA TYPE`, and a narrowed type is coerced into the wider column. Nothing is
 dropped or renamed. Any other type conflict raises `SchemaConflictError` before a row is written.
-The DDL runs before the data transaction, which is harmless: an unused NULLABLE column changes
-nothing if the data step later fails.
+The column description names the Zoho field that fills it, so a column whose field is gone is not
+handed to another field with a similar name.
+
+The DDL runs before the data transaction. An unused NULLABLE column is harmless, but the DDL also
+hides that old records were never loaded: after a failed run the table and the column simply exist.
+So when a target table is new or changed, or `BACKFILL_ON_NEW_FIELDS` applies, the need for a full
+read is first written to `_sync_state.full_sync_pending`. Every run is full until one commits.
 
 **Cost.** Columns only accumulate. A field renamed in Zoho shows up as a new column, and its
-history stays in the old one, so a query has to COALESCE the two.
+history stays in the old one, so a query has to COALESCE the two. Columns created before the
+description named the field keep the old rule. A subform added to a large module triggers one full
+read, which costs a call per record.
 
 ## 6. Soft deletes, with a guard on mass deletion
 
@@ -74,10 +81,17 @@ also marks as deleted every row that Zoho no longer returns, so a bad response c
 
 **Decision.** Deletions set `_is_deleted` and `_deleted_at` instead of removing rows. Before a full
 resync applies, a guard counts how many active rows it would delete and refuses if that exceeds
-`MAX_DELETE_FRACTION` (0.5 by default).
+`MAX_DELETE_FRACTION` (0.5 by default). Subform rows are deleted by every run, whenever their
+re-read parent no longer has them, so each subform table is guarded in every mode. There the guard
+starts at 20 rows: emptying a few subforms can legitimately remove most of a small table.
+
+A full resync judges only rows that are older than itself. A row that another run wrote, or that
+changed in Zoho, after it started is left alone.
 
 **Cost.** Every analyst query needs `_is_deleted IS NOT TRUE`, and storage keeps the deleted rows.
-A genuine mass deletion in Zoho needs someone to raise the threshold for one run.
+A genuine mass deletion in Zoho needs someone to raise the threshold for one run. The guard does not
+see a bad response that empties fewer subforms than the threshold; a response without the subform
+key is logged as `subform_missing_in_response`.
 
 ## 7. One transaction per module
 
@@ -85,7 +99,9 @@ A genuine mass deletion in Zoho needs someone to raise the threshold for one run
 others from syncing.
 
 **Decision.** Each module runs and commits on its own. A failed module is logged and skipped, and
-the run still exits non-zero, so the Cloud Run execution shows as failed.
+the run still exits non-zero, so the Cloud Run execution shows as failed. A table belongs to one
+module or subform: a second one mapped to it fails before it writes, because each would soft-delete
+the other's rows.
 
 **Cost.** Modules are not consistent with each other: after a partial failure one table can be
 newer than a related one until the next good run.
