@@ -53,7 +53,7 @@ The custom module and its 12 parent fields can also be created through the API
 `ZohoCRM.settings.modules.ALL,ZohoCRM.settings.fields.ALL,ZohoCRM.settings.profiles.READ`).
 The subform cannot: Zoho only creates subforms in the layout editor.
 
-Do **not** create `Apostille Deadline` yet. You add it live during the demo.
+Do **not** create `Apostille Deadline` yet: [live_check.md](live_check.md) adds it later, to show schema evolution.
 
 ## 4. OAuth Self Client
 

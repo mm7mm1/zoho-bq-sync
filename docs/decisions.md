@@ -26,7 +26,8 @@ row back in time. The same version may rewrite a row, which is how new columns g
 
 **Cost.** Every run re-reads the last five minutes of changes it already has. Correctness rests
 on Zoho bumping `Modified_Time` on every edit; where the docs do not prove that (a subform-only
-edit), [zoho_api_notes.md](zoho_api_notes.md) flags it and the demo checks it live.
+edit), [zoho_api_notes.md](zoho_api_notes.md) flags it and
+[live_check.md](live_check.md) shows how to check it.
 
 ## 3. A drift-safe checkpoint
 

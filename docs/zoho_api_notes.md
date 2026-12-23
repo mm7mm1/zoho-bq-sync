@@ -39,7 +39,7 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
   alternatives below.
 - **Assumption to verify in your org:** editing only a subform row updates the parent record's
   `Modified_Time`. Zoho's UI and Records API save the subform as part of the parent record, so
-  the demo expects that. Step 8 of the demo verifies it live. If a workflow or integration
+  the sync expects that. [live_check.md](live_check.md) shows how to verify it. If a workflow or integration
   writes subform rows without touching the parent, run a periodic `sync --full`.
 
 ## Deletion detection
@@ -79,5 +79,5 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
   version.
 - Picklist label renames change stored values from that point on. Historic rows keep the old label.
 - A custom module or subform is created in the Zoho UI (see [zoho_setup.md](zoho_setup.md)).
-  Zoho has a Create Custom Fields API, but the demo adds the field in the UI on purpose, so the
-  audience sees that no code is involved.
+  Zoho has a Create Custom Fields API; the live check adds the field in the UI, which shows that
+  the pipeline needs no code change for it.

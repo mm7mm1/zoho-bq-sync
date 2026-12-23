@@ -77,7 +77,7 @@ sql/demo, sql/monitoring
 deploy/                GCP setup, Cloud Run Job, Scheduler, monitoring
 tests/unit             mocked, fast
 tests/integration      live Zoho / BigQuery, opt-in
-docs/                  architecture, decisions, Zoho API notes, setup, deployment, demo, Q&A
+docs/                  architecture, decisions, Zoho API notes, setup, deployment, live check
 ```
 
 ## Quick start (local)
@@ -87,7 +87,7 @@ python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt && pip install -e .
 python -m pytest tests -q          # unit tests, no network
 cp .env.example .env               # then fill it in (GCP_PROJECT has no default)
-# this repo's own gcloud config and ADC, separate from other GCP work: docs/demo_walkthrough.md, step 5
+# this repo's own gcloud config and ADC, separate from other GCP work: docs/live_check.md, Setup
 CLOUDSDK_CONFIG=$HOME/.config/gcloud-zoho-bq-sync gcloud auth application-default login
 set -a; source .env; set +a
 python -m zoho_bq_sync discover --modules Wedding_Bookings
@@ -96,7 +96,7 @@ python -m zoho_bq_sync sync --summary
 
 1. Zoho org and module setup: [docs/zoho_setup.md](docs/zoho_setup.md).
 2. GCP deployment: [docs/deployment.md](docs/deployment.md).
-3. 15-minute demo script: [docs/demo_walkthrough.md](docs/demo_walkthrough.md).
+3. Checking a live run step by step: [docs/live_check.md](docs/live_check.md).
 
 ## Commands
 
@@ -130,7 +130,7 @@ The live BigQuery test runs the generated SQL against a temporary dataset.
 
 - Verified here: 134 unit tests pass on Python 3.11 and 3.14, and CI runs them on every pull request.
 - Not yet verified: the live integration tests, the Docker build and the GCP deployment.
-  Run them in your project first, following [docs/demo_walkthrough.md](docs/demo_walkthrough.md).
+  Run them in your project first, following [docs/live_check.md](docs/live_check.md).
 - Zoho API behaviour that cannot be proven from the docs (e.g. whether an edit to a subform row
   alone bumps the parent `Modified_Time`) is flagged in [docs/zoho_api_notes.md](docs/zoho_api_notes.md).
-  The demo checks it live.
+  [docs/live_check.md](docs/live_check.md) shows how to check it.

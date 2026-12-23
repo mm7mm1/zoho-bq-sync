@@ -1,4 +1,4 @@
--- Step 4a: parent table, one row per Zoho Wedding_Bookings record
+-- Parent table, one row per Zoho Wedding_Bookings record
 SELECT
   id,
   name,
