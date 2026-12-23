@@ -68,6 +68,9 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
 
 ## Known limitations and alternatives (not implemented)
 
+- **`ZOHO_EXCLUDE_FIELDS` is not retroactive.** An excluded field reaches neither a column nor
+  `_raw_json` from the next write of a row on. Older values stay in the column and in `_raw_json` of rows
+  that are not written again: run `sync --full`, and clear the old column and soft-deleted rows by hand.
 - `page_token` reaches at most 100,000 records per query. Initial loads bigger than that should
   use the **Bulk Read API** (async CSV export jobs). It is cheaper in credits for large volumes.
 - Per-record detail fetch for subform modules does not scale to hundreds of thousands of daily

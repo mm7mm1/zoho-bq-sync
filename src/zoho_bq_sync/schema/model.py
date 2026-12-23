@@ -48,6 +48,7 @@ class TableSpec:
     parent_key: str | None = None  # set for subform (child) tables
     subform_field: str | None = None  # parent record key that holds the subform rows
     clustering: tuple[str, ...] = ("id",)
+    excluded_fields: frozenset[str] = frozenset()  # Zoho api names that must not reach _raw_json either
 
     @property
     def column_names(self) -> list[str]:

@@ -53,6 +53,10 @@ def _disambiguator(field: ZohoField) -> str:
     return fid[-6:] if fid else normalize_identifier(field.api_name)[:12]
 
 
+def _excluded_fields(module: str, exclude: Iterable[str]) -> frozenset[str]:
+    return frozenset(name.removeprefix(f"{module}.") for name in exclude if name.startswith(f"{module}."))
+
+
 def _build_columns(
     module: str,
     fields: Sequence[ZohoField],
@@ -129,6 +133,7 @@ def build_module_plan(
         columns=tuple(parent_columns),
         version_column=version_column,
         clustering=("id",),
+        excluded_fields=_excluded_fields(module, exclude),
     )
 
     children: list[TableSpec] = []
@@ -153,6 +158,7 @@ def build_module_plan(
                 parent_key=PARENT_FK,
                 subform_field=field.api_name,
                 clustering=(PARENT_FK, "id"),
+                excluded_fields=_excluded_fields(field.api_name, exclude),
             )
         )
 
