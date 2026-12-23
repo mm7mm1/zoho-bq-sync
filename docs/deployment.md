@@ -31,7 +31,7 @@ source deploy/env.sh                                 # refuses to continue if th
 bash deploy/setup_gcp.sh ./secrets/zoho-oauth.json   # APIs, SAs, IAM, datasets, secret
 bash deploy/deploy_job.sh                            # Cloud Build image + Cloud Run Jobs
 bash deploy/scheduler.sh                             # daily 02:00 sync, 08:00 freshness
-bash deploy/monitoring.sh                            # log-based metrics
+bash deploy/monitoring.sh                            # log-based metrics, re-run to apply a changed filter
 ```
 
 Manual run and logs:
