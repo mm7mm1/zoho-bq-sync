@@ -37,15 +37,22 @@ sequenceDiagram
   participant B as BigQuery
   E->>Z: GET settings/fields?module=Wedding_Bookings
   E->>Z: GET settings/fields?module=Booked_Services (subform)
-  E->>B: get_table schema
-  E->>B: create table / ADD COLUMN / ALTER COLUMN SET DATA TYPE (additive DDL)
   E->>B: SELECT _sync_state (checkpoint)
+  E->>B: get_table schema
+  opt a target table is new or changed, or a backfill is due
+    E->>B: UPDATE _sync_state SET full_sync_pending
+  end
+  E->>B: create table / ADD COLUMN / ALTER COLUMN SET DATA TYPE (additive DDL)
   E->>Z: GET Wedding_Bookings?fields=Modified_Time&sort_by=Modified_Time (If-Modified-Since: checkpoint-overlap)
+  opt more than one page
+    E->>Z: the same request for every page but the last (has the list shifted?)
+  end
   loop per changed record (subform module)
     E->>Z: GET Wedding_Bookings/{id}
   end
   E->>Z: GET Wedding_Bookings/deleted?type=all (If-Modified-Since)
   E->>B: load jobs -> staging tables (parent, child, deleted)
+  E->>B: SELECT delete guard (child tables, on a full run also the parent)
   E->>B: BEGIN TRANSACTION, MERGE parent, MERGE child, soft-delete removed children, apply deletions + cascade, MERGE _sync_state, COMMIT
   E->>Z: GET Wedding_Bookings/actions/count
   E->>B: reconciliation counts, append _reconciliation and _sync_runs
@@ -86,6 +93,8 @@ erDiagram
     TIMESTAMP last_modified_time "checkpoint"
     TIMESTAMP last_deleted_check
     TIMESTAMP updated_at "last success"
+    STRING child_tables
+    STRING full_sync_pending "why the next run must be full"
   }
 ```
 
@@ -116,4 +125,5 @@ one transaction per module, a hard API budget and a warehouse protocol.
 
 Column names come from the Zoho API name, lowercased, with non-`[a-z0-9_]` characters replaced.
 A leading `_` is reserved for pipeline columns. Collisions are resolved deterministically by Zoho
-field id order.
+field id order. Each column description starts with the Zoho field it belongs to
+(`Zoho field Vendor.name: ...`), and a later run keeps that assignment. Do not edit that part.

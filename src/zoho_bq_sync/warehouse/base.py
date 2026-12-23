@@ -23,7 +23,9 @@ class SyncState:
     last_deleted_check: datetime | None = None  # Zoho server time of the last deleted-records poll
     last_full_sync_at: datetime | None = None
     last_run_id: str | None = None
-    updated_at: datetime | None = None  # last successful commit; drives freshness monitoring
+    updated_at: datetime | None = None  # last successful full or incremental commit; drives freshness monitoring
+    child_tables: tuple[str, ...] | None = None  # None: written before this was recorded
+    full_sync_pending: str | None = None  # why old rows still need a full read; cleared by the full commit that did it
 
 
 @dataclass
@@ -45,6 +47,11 @@ class ApplyBatch:
     soft_delete_missing: bool  # full resync: rows absent from Zoho are soft-deleted
     max_delete_fraction: float
     new_state: SyncState
+    settled_reason: str | None = None  # the full_sync_pending this full run was started with
+
+
+# Below this many rows a child table is not guarded: emptying a few subforms can remove most of a small table.
+MIN_GUARDED_CHILD_DELETES = 20
 
 
 class DmlTotals(TypedDict):
@@ -88,6 +95,8 @@ class Warehouse(Protocol):
     def load_state(self, module: str) -> SyncState | None: ...
 
     def read_states(self) -> list[SyncState]: ...
+
+    def mark_full_sync_pending(self, module: str, reason: str) -> None: ...
 
     def apply_batch(self, batch: ApplyBatch) -> ApplyStats: ...
 

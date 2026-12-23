@@ -35,8 +35,9 @@ class NameAllocator:
     """Deterministic, collision-free column names.
 
     Fields are processed in a stable order (by Zoho field id), so the first field keeps the
-    plain name and a later colliding field gets a suffix derived from its own field id,
-    which does not change between runs.
+    plain name and a later colliding field gets a suffix derived from its own field id.
+    That holds only for one set of fields, so the builder reserves the names that existing
+    columns already use: a name freed by a removed field must not pass to another field.
     """
 
     def __init__(self, reserved: Iterable[str] = ()) -> None:

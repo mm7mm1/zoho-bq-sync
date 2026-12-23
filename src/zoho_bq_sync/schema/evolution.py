@@ -50,6 +50,7 @@ class ExistingColumn:
     name: str
     type: str
     mode: str = NULLABLE
+    description: str | None = None
 
 
 @dataclass

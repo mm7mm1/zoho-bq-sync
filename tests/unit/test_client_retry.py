@@ -99,6 +99,16 @@ def test_network_errors_retried_for_get_only():
         client.post("Leads", json={"data": []})
 
 
+@pytest.mark.parametrize("error", [requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError])
+def test_connection_cut_while_reading_the_body_is_retried_for_get_only(error):
+    client, _, sleeps, _ = make([error("cut"), OK])
+    assert client.get("Leads").body == {"data": [{"id": "1"}]} and len(sleeps) == 1
+
+    client, _, _, _ = make([error("cut")])
+    with pytest.raises(ZohoApiError, match="Network error"):
+        client.post("Leads", json={"data": []})
+
+
 def test_writes_are_not_retried_on_5xx():
     client, session, _, _ = make([FakeResponse(500, {"code": "INTERNAL_ERROR"})])
     with pytest.raises(ZohoApiError):
@@ -110,6 +120,7 @@ def test_api_budget_stops_before_exceeding():
     client, session, _, _ = make([OK, OK, OK], max_calls=2)
     client.get("Leads")
     client.get("Leads")
+    assert client.calls_left == 0
     with pytest.raises(ApiBudgetExceeded):
         client.get("Leads")
     assert len(session.calls) == 2

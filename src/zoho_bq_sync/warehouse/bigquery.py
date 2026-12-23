@@ -27,7 +27,7 @@ from ..schema.evolution import ExistingColumn, canonical_type
 from ..schema.model import NULLABLE, REQUIRED, Column, TableSpec
 from ..schema.naming import assert_safe_identifier
 from . import sql
-from .base import DELETED_COLUMNS, ApplyBatch, ApplyStats, SyncState
+from .base import DELETED_COLUMNS, MIN_GUARDED_CHILD_DELETES, ApplyBatch, ApplyStats, SyncState
 from .ops import OPS_TABLES, RECONCILIATION_COLUMNS, RECONCILIATION_TABLE, RUNS_COLUMNS, RUNS_TABLE, STATE_TABLE
 
 logger = logging.getLogger(__name__)
@@ -111,7 +111,8 @@ class BigQueryWarehouse:
         except gexc.NotFound:
             return None
         return [
-            ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper()) for f in bq_table.schema
+            ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper(), f.description)
+            for f in bq_table.schema
         ]
 
     def _create(self, name: str, columns: Sequence[Column], *, clustering: Sequence[str], description: str) -> None:
@@ -167,6 +168,14 @@ class BigQueryWarehouse:
             return []
         return [_state_from_row(dict(r.items())) for r in rows]
 
+    def mark_full_sync_pending(self, module: str, reason: str) -> None:
+        params = [
+            bigquery.ScalarQueryParameter("module", "STRING", module),
+            bigquery.ScalarQueryParameter("reason", "STRING", reason),
+        ]
+        self._run_transaction(sql.mark_full_sync_pending_sql(self._ref(STATE_TABLE)), params, module=module)
+        log_event(logger, "full_sync_pending", reason=reason)
+
     # -- write path ---------------------------------------------------------------------
     def _stage(self, name: str, columns: Sequence[Column], rows: Sequence[dict[str, Any]]) -> str:
         table_id = self._table_id(name, self.settings.staging_dataset)
@@ -185,15 +194,18 @@ class BigQueryWarehouse:
         log_event(logger, "bq_staging_loaded", staging_table=name, rows=len(rows))
         return table_id
 
-    def _check_delete_guard(self, target: str, staging: str, max_fraction: float) -> None:
-        result = list(self.client.query(sql.delete_guard_sql(target, staging)).result())
+    def _check_delete_guard(self, target: str, query: str, batch: ApplyBatch, *, min_deletes: int = 1) -> None:
+        config = bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter("run_ts", "TIMESTAMP", batch.run_ts)]
+        )
+        result = list(self.client.query(query, job_config=config).result())
         active = int(result[0]["active_rows"]) if result else 0
         would_delete = int(result[0]["would_delete"]) if result else 0
-        log_event(logger, "delete_guard_checked", active_rows=active, would_delete=would_delete)
-        if active and would_delete / active > max_fraction:
+        log_event(logger, "delete_guard_checked", table=target, active_rows=active, would_delete=would_delete)
+        if would_delete >= min_deletes and would_delete / active > batch.max_delete_fraction:
             raise SafetyCheckError(
-                f"Full resync would soft-delete {would_delete} of {active} active rows in {target} "
-                f"(> MAX_DELETE_FRACTION={max_fraction}); refusing to apply"
+                f"This {batch.mode} run would soft-delete {would_delete} of {active} active rows in {target} "
+                f"(> MAX_DELETE_FRACTION={batch.max_delete_fraction}); refusing to apply"
             )
 
     def apply_batch(self, batch: ApplyBatch) -> ApplyStats:
@@ -225,8 +237,18 @@ class BigQueryWarehouse:
             staged.append(self._stage(name, DELETED_COLUMNS, batch.deleted))
             deleted_staging = self._ref(name, staging_ds)
 
+        parent_version = batch.parent_spec.version_column
         if batch.soft_delete_missing and parent_staging:
-            self._check_delete_guard(parent_target, parent_staging, batch.max_delete_fraction)
+            query = sql.delete_guard_sql(parent_target, parent_staging, parent_version)
+            self._check_delete_guard(parent_target, query, batch)
+        for c in children:
+            if not (parent_staging and c.staging):
+                continue
+            if batch.soft_delete_missing:
+                query = sql.delete_guard_sql(c.target, c.staging, c.spec.version_column)
+            else:
+                query = sql.removed_children_guard_sql(c.target, c.staging, parent_staging, parent_version)
+            self._check_delete_guard(c.target, query, batch, min_deletes=MIN_GUARDED_CHILD_DELETES)
 
         statements = sql.build_apply_statements(
             parent_spec=batch.parent_spec,
@@ -243,7 +265,10 @@ class BigQueryWarehouse:
             bigquery.ScalarQueryParameter("run_id", "STRING", batch.run_id),
             bigquery.ScalarQueryParameter("run_ts", "TIMESTAMP", batch.run_ts),
             bigquery.ScalarQueryParameter("module", "STRING", state.module),
+            bigquery.ScalarQueryParameter("mode", "STRING", batch.mode),
+            bigquery.ScalarQueryParameter("settled_reason", "STRING", batch.settled_reason),
             bigquery.ScalarQueryParameter("table_name", "STRING", state.table_name),
+            bigquery.ScalarQueryParameter("child_tables", "STRING", ",".join(state.child_tables or ())),
             bigquery.ScalarQueryParameter("checkpoint", "TIMESTAMP", state.last_modified_time),
             bigquery.ScalarQueryParameter("deleted_checkpoint", "TIMESTAMP", state.last_deleted_check),
             bigquery.ScalarQueryParameter("last_full_sync_at", "TIMESTAMP", state.last_full_sync_at),
@@ -336,12 +361,15 @@ class BigQueryWarehouse:
 
 
 def _state_from_row(row: dict[str, Any]) -> SyncState:
+    child_tables = row.get("child_tables")
     return SyncState(
         module=row["module"],
         table_name=row.get("table_name") or "",
+        child_tables=None if child_tables is None else tuple(t for t in child_tables.split(",") if t),
         last_modified_time=row.get("last_modified_time"),
         last_deleted_check=row.get("last_deleted_check"),
         last_full_sync_at=row.get("last_full_sync_at"),
         last_run_id=row.get("last_run_id"),
         updated_at=row.get("updated_at"),
+        full_sync_pending=row.get("full_sync_pending"),
     )

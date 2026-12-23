@@ -1,4 +1,4 @@
--- Step 4c: parent-child relationship preserved: package price vs sum of booked services
+-- Parent-child relationship preserved: package price vs sum of booked services
 SELECT
   b.id,
   b.name,

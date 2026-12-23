@@ -23,6 +23,14 @@ from .backoff import backoff_delay, parse_http_date, parse_retry_after
 logger = logging.getLogger(__name__)
 
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+# requests reports a connection cut while the body is being read as ChunkedEncodingError or
+# ContentDecodingError, neither of which is a requests.ConnectionError.
+NETWORK_ERRORS = (
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+    requests.exceptions.ContentDecodingError,
+)
 # Codes for which a fresh access token can fix the request.
 REAUTH_CODES = frozenset({"INVALID_TOKEN", "AUTHENTICATION_FAILURE"})
 CREDITS_HEADER = "X-API-CREDITS-REMAINING"
@@ -71,6 +79,10 @@ class ZohoClient:
         self.calls_made = 0
         self.credits_remaining: int | None = None
 
+    @property
+    def calls_left(self) -> int:
+        return max(0, self._max_calls - self.calls_made)
+
     # -- public verbs -----------------------------------------------------------------
     def get(
         self, path: str, params: Mapping[str, Any] | None = None, headers: Mapping[str, str] | None = None
@@ -117,7 +129,7 @@ class ZohoClient:
                 response = self._session.request(
                     method, url, params=params, json=json, headers=request_headers, timeout=self._timeout
                 )
-            except (requests.ConnectionError, requests.Timeout) as exc:
+            except NETWORK_ERRORS as exc:
                 # Retrying a write after a timeout could duplicate it, so only GETs retry.
                 if not idempotent or attempt >= self._max_retries:
                     raise ZohoApiError(f"Network error calling Zoho: {type(exc).__name__}", path=path) from None

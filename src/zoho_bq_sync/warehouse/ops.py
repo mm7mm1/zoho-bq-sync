@@ -15,7 +15,10 @@ STATE_COLUMNS: tuple[Column, ...] = (
     Column("last_deleted_check", TIMESTAMP, description="Zoho server time of the last deleted-records poll"),
     Column("last_full_sync_at", TIMESTAMP),
     Column("last_run_id", STRING),
-    Column("updated_at", TIMESTAMP, description="Last successful commit"),
+    Column("updated_at", TIMESTAMP, description="Last successful full or incremental commit (not a window replay)"),
+    # New columns go last: ensure_ops_tables adds them to a table created by an older version.
+    Column("child_tables", STRING, description="Subform tables of the last commit, comma-separated"),
+    Column("full_sync_pending", STRING, description="Why the next run must be full; cleared when a full run commits"),
 )
 
 RUNS_COLUMNS: tuple[Column, ...] = (

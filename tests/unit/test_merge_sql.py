@@ -96,8 +96,35 @@ def test_deletions_are_grouped_and_guarded_against_restores():
 
 
 def test_full_resync_soft_deletes_missing_rows():
-    stmt = norm(sql.soft_delete_missing_sql(T, S))
+    stmt = norm(sql.soft_delete_missing_sql(T, S, "modified_time"))
     assert f"UPDATE {T} AS T" in stmt and "NOT EXISTS (SELECT 1 FROM " + S + " AS S WHERE S.`id` = T.`id`)" in stmt
+
+
+def test_full_resync_leaves_rows_newer_than_the_run():
+    newer = "(T._synced_at IS NULL OR T._synced_at < @run_ts)"
+    versioned = f"{newer} AND (T.`modified_time` IS NULL OR T.`modified_time` < @run_ts)"
+    assert f"AND {versioned} AND NOT EXISTS" in norm(sql.soft_delete_missing_sql(T, S, "modified_time"))
+    assert f"AND {newer} AND NOT EXISTS" in norm(sql.soft_delete_missing_sql(T, S, None))
+    # The guard counts exactly what the UPDATE would touch.
+    guard = norm(sql.delete_guard_sql(T, S, "modified_time"))
+    assert f"COUNTIF(S.`id` IS NULL AND {versioned}) AS would_delete" in guard
+
+
+def test_removed_children_guard_matches_the_update():
+    stmt = norm(sql.removed_children_guard_sql("`p.d.c`", "`p.s.c`", "`p.s.p`", "modified_time"))
+    assert "COUNT(*) AS active_rows" in stmt
+    assert (
+        "COUNTIF(P.id IS NOT NULL AND C.id IS NULL AND (T._parent_modified_time IS NULL OR P.version IS NULL OR "
+        "P.version >= T._parent_modified_time)) AS would_delete" in stmt
+    )
+    assert "LEFT JOIN (SELECT id, MAX(`modified_time`) AS version FROM `p.s.p` GROUP BY id) AS P" in stmt
+
+
+def test_state_keeps_what_only_a_full_or_current_run_may_change():
+    stmt = norm(sql.upsert_state_sql("`p.d._sync_state`"))
+    assert "full_sync_pending = IF(@mode = 'full' AND T.full_sync_pending = @settled_reason, NULL, " in stmt
+    assert "updated_at = IF(@mode = 'window', T.updated_at, @run_ts)" in stmt
+    assert stmt.endswith("S.last_run_id, IF(@mode = 'window', NULL, @run_ts))")
 
 
 def test_transaction_wraps_statements_and_reraises():

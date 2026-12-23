@@ -9,20 +9,29 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from ..errors import ApiBudgetExceeded
 from ..logging_setup import log_event
 from ..zoho.records import MODIFIED_TIME, RecordPage, parse_zoho_datetime
 from .checkpoint import PageMeta
 
 logger = logging.getLogger(__name__)
 
+# A module still needs the deleted-records poll and the record count once its records are read.
+CALLS_AFTER_EXTRACTION = 2
+
 
 class RecordsSource(Protocol):
     MAX_FIELDS_PER_REQUEST: int
+    MAX_IDS_PER_REQUEST: int
+
+    @property
+    def calls_left(self) -> int: ...
 
     def iter_pages(
         self,
@@ -46,6 +55,7 @@ class Extraction:
     listed: int = 0
     detail_calls: int = 0
     vanished: list[str] = field(default_factory=list)  # listed but gone before the detail GET
+    clean_pages: int | None = None  # leading pages read before the list shifted; None: it did not shift
 
 
 def split_field_chunks(
@@ -58,6 +68,21 @@ def split_field_chunks(
     size = max_per_request - 1
     chunks = [[version_field, *others[i : i + size]] for i in range(0, len(others), size)]
     return chunks or [[version_field]]
+
+
+def find_shift(followed: Sequence[tuple[set[str], Callable[[], list[str]]]]) -> int | None:
+    """Return None if the list kept its offsets while it was paged, else how many leading pages are clean.
+
+    A record that leaves a page already read (deleted, edited, hidden from this user) moves every
+    later record one position left, so the next page starts one record too late. `followed` holds,
+    for every page that had a next one, the ids read from it and a way to read it again. Each of
+    them has to be asked: a page read after the shift looks the same again. The first page that
+    has changed was itself still read at the right offset.
+    """
+    for page_number, (ids, reread_ids) in enumerate(followed, start=1):
+        if set(reread_ids()) != ids:
+            return page_number
+    return None
 
 
 def extract_module(
@@ -79,6 +104,7 @@ def extract_module(
     sort_by = MODIFIED_TIME if version_field else "id"
     by_id: dict[str, dict[str, Any]] = {}
     pages: list[PageMeta] = []
+    followed: list[tuple[set[str], Callable[[], list[str]]]] = []
     stop = False
 
     page: RecordPage
@@ -98,9 +124,24 @@ def extract_module(
         )
         if stop:
             break
+        if page.more_records:
+            followed.append(({str(record["id"]) for record in page.records}, page.reread_ids))
 
-    extraction = Extraction(records=[], pages=pages, listed=len(by_id))
+    extraction = Extraction(records=[], pages=pages, listed=len(by_id), clean_pages=find_shift(followed))
     ids = list(by_id)
+
+    # Checked before the first of these calls: a module that cannot finish must not use up the budget
+    # of the modules after it.
+    if requires_record_fetch:
+        calls_needed = len(ids)
+    else:
+        calls_needed = (len(chunks) - 1) * math.ceil(len(ids) / source.MAX_IDS_PER_REQUEST)
+    if calls_needed and calls_needed + CALLS_AFTER_EXTRACTION > source.calls_left:
+        raise ApiBudgetExceeded(
+            f"{module}: {len(ids)} listed records need {calls_needed + CALLS_AFTER_EXTRACTION} more Zoho API calls, "
+            f"{source.calls_left} are left in this run's budget; raise ZOHO_MAX_API_CALLS_PER_RUN only after "
+            "checking the org's daily credits"
+        )
 
     if requires_record_fetch:
         for record_id in ids:

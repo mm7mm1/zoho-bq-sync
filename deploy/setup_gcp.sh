@@ -10,22 +10,28 @@ gcloud services enable \
   bigquery.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
   logging.googleapis.com monitoring.googleapis.com --project "$PROJECT_ID"
 
-gcloud artifacts repositories create "$AR_REPO" --repository-format=docker \
-  --location="$REGION" --project "$PROJECT_ID" 2>/dev/null || echo "repository exists"
+# Every resource is looked up first and created only when that fails, so a create that is refused
+# stops the script with its own error instead of passing for "already exists".
+gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" --project "$PROJECT_ID" >/dev/null 2>&1 ||
+  gcloud artifacts repositories create "$AR_REPO" --repository-format=docker \
+    --location="$REGION" --project "$PROJECT_ID"
 
 # Runtime identity of the Cloud Run Job.
-gcloud iam service-accounts create zoho-bq-sync --display-name="Zoho -> BigQuery sync" \
-  --project "$PROJECT_ID" 2>/dev/null || echo "runtime SA exists"
+gcloud iam service-accounts describe "$RUNTIME_SA" --project "$PROJECT_ID" >/dev/null 2>&1 ||
+  gcloud iam service-accounts create zoho-bq-sync --display-name="Zoho -> BigQuery sync" --project "$PROJECT_ID"
 # Identity Cloud Scheduler uses to start the job.
-gcloud iam service-accounts create zoho-bq-sync-scheduler --display-name="Zoho sync scheduler" \
-  --project "$PROJECT_ID" 2>/dev/null || echo "scheduler SA exists"
+gcloud iam service-accounts describe "$SCHEDULER_SA" --project "$PROJECT_ID" >/dev/null 2>&1 ||
+  gcloud iam service-accounts create zoho-bq-sync-scheduler --display-name="Zoho sync scheduler" \
+    --project "$PROJECT_ID"
 
 # Datasets are created here so the runtime SA needs no project-wide dataset-create permission.
-bq --project_id="$PROJECT_ID" --location="$BQ_LOCATION" mk --dataset \
-  --description "Zoho CRM replica (zoho-bq-sync)" "${PROJECT_ID}:${BQ_DATASET}" 2>/dev/null || echo "dataset exists"
-bq --project_id="$PROJECT_ID" --location="$BQ_LOCATION" mk --dataset \
-  --default_table_expiration 86400 --description "zoho-bq-sync staging (auto-expiring)" \
-  "${PROJECT_ID}:${BQ_STAGING_DATASET}" 2>/dev/null || echo "staging dataset exists"
+bq --project_id="$PROJECT_ID" show --dataset "${PROJECT_ID}:${BQ_DATASET}" >/dev/null 2>&1 ||
+  bq --project_id="$PROJECT_ID" --location="$BQ_LOCATION" mk --dataset \
+    --description "Zoho CRM replica (zoho-bq-sync)" "${PROJECT_ID}:${BQ_DATASET}"
+bq --project_id="$PROJECT_ID" show --dataset "${PROJECT_ID}:${BQ_STAGING_DATASET}" >/dev/null 2>&1 ||
+  bq --project_id="$PROJECT_ID" --location="$BQ_LOCATION" mk --dataset \
+    --default_table_expiration 86400 --description "zoho-bq-sync staging (auto-expiring)" \
+    "${PROJECT_ID}:${BQ_STAGING_DATASET}"
 
 # BigQuery: run jobs in the project, edit tables only in the two datasets.
 gcloud projects add-iam-policy-binding "$PROJECT_ID" \
@@ -36,7 +42,8 @@ for ds in "$BQ_DATASET" "$BQ_STAGING_DATASET"; do
 done
 
 # Secret: the whole OAuth client as one JSON value, readable only by the runtime SA.
-gcloud secrets create "$SECRET_NAME" --replication-policy=automatic --project "$PROJECT_ID" 2>/dev/null || echo "secret exists"
+gcloud secrets describe "$SECRET_NAME" --project "$PROJECT_ID" >/dev/null 2>&1 ||
+  gcloud secrets create "$SECRET_NAME" --replication-policy=automatic --project "$PROJECT_ID"
 gcloud secrets versions add "$SECRET_NAME" --data-file="$OAUTH_JSON" --project "$PROJECT_ID"
 gcloud secrets add-iam-policy-binding "$SECRET_NAME" --project "$PROJECT_ID" \
   --member="serviceAccount:${RUNTIME_SA}" --role="roles/secretmanager.secretAccessor"

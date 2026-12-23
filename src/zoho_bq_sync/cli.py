@@ -23,6 +23,7 @@ from .errors import SyncError
 from .logging_setup import configure_logging, log_event
 from .schema.builder import build_module_plan
 from .schema.evolution import plan_schema_change
+from .warehouse.base import SyncState
 from .zoho.auth import ZohoOAuth
 from .zoho.client import ZohoClient
 from .zoho.metadata import MetadataClient, select_modules
@@ -116,6 +117,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
             table_name_overrides=settings.sync.table_name_overrides,
             exclude_fields=settings.sync.exclude_fields,
             store_raw_json=settings.sync.store_raw_json,
+            existing_columns=warehouse.get_table_columns if warehouse is not None else lambda table: None,
         )
         zoho_types = {f.api_name: f.data_type for f in fields}
         for sub in subforms.values():
@@ -180,6 +182,10 @@ def cmd_freshness(args: argparse.Namespace) -> int:
     warehouse = build_warehouse(settings)
     now = datetime.now(UTC)
     states = warehouse.read_states()
+    # A module that has never committed has no state row, so its absence has to be noticed here.
+    synced = {state.module for state in states}
+    expected = [m for m in settings.sync.modules if m != "*" and m not in settings.sync.exclude_modules]
+    states += [SyncState(module, table_name="") for module in expected if module not in synced]
     report = []
     stale = not states
     for state in states:
@@ -229,7 +235,9 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile.add_argument("--modules", type=_csv)
     reconcile.set_defaults(func=cmd_reconcile)
 
-    freshness = sub.add_parser("freshness", help="exit 2 if any module has not synced successfully recently")
+    freshness = sub.add_parser(
+        "freshness", help="exit 2 if a module, including one in ZOHO_MODULES that never synced, has no recent sync"
+    )
     freshness.add_argument("--max-age-hours", type=float, default=26.0)
     freshness.set_defaults(func=cmd_freshness)
     return parser

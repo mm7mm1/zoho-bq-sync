@@ -72,6 +72,33 @@ def test_parent_row_types_and_metadata():
     assert "Booked_Services" not in raw and raw["Name"] == RECORD["Name"]
 
 
+def test_excluded_fields_do_not_reach_raw_json():
+    # GET /{module}/{id} returns every field, whatever the plan asked for.
+    fields = [
+        zf("Name", "text", "1"),
+        zf("Passport_No", "text", "2"),
+        zf("Private_Notes", "subform", "3"),
+        zf("Items", "subform", "4"),
+    ]
+    plan = build_module_plan(
+        "Deals",
+        fields,
+        {"Items": [zf("Service", "text", "10"), zf("Card", "text", "11")]},
+        exclude_fields=["Deals.Passport_No", "Deals.Private_Notes", "Items.Card"],
+    )
+    record = {
+        "id": "1",
+        "Name": "a",
+        "Passport_No": "AA123456",
+        "Private_Notes": [{"id": "n1", "Text": "secret"}],
+        "Items": [{"id": "s1", "Service": "x", "Card": "4111"}],
+    }
+    parent = to_parent_row(record, plan.parent, CTX, ["Items"])
+    (child,) = to_child_rows(record, plan.children[0], CTX, None)
+    assert json.loads(parent["_raw_json"]) == {"id": "1", "Name": "a"}
+    assert json.loads(child["_raw_json"]) == {"id": "s1", "Service": "x"}
+
+
 def test_missing_values_are_null_and_repeated_empty():
     row = to_parent_row({"id": "1"}, PLAN.parent, CTX)
     assert row["package_price"] is None and row["owner_id"] is None and row["languages"] == []

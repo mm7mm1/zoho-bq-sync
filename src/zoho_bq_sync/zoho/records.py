@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from urllib.parse import quote
 
@@ -64,6 +65,9 @@ class RecordPage:
     records: list[dict[str, Any]]
     server_time: datetime | None
     page_number: int
+    more_records: bool
+    # Repeats this page's request and returns the ids on it now: the only way to see that the list has shifted.
+    reread_ids: Callable[[], list[str]]
 
 
 class RecordsClient:
@@ -78,6 +82,10 @@ class RecordsClient:
     @property
     def api_calls(self) -> int:
         return self._client.calls_made
+
+    @property
+    def calls_left(self) -> int:
+        return self._client.calls_left
 
     def iter_pages(
         self,
@@ -104,19 +112,22 @@ class RecordsClient:
         page = 1
         page_token: str | None = None
         while True:
-            params = dict(base_params)
-            if page_token:
-                params["page_token"] = page_token
-            else:
-                params["page"] = page
+            params: dict[str, Any] = {**base_params, **({"page_token": page_token} if page_token else {"page": page})}
             response = self._client.get(path, params=params, headers=headers)
             if response.body is None:  # 204 / 304
                 return
             data = response.body.get("data") or []
             info = response.body.get("info") or {}
-            yield RecordPage(records=list(data), server_time=response.server_time, page_number=page)
+            more_records = bool(info.get("more_records"))
+            yield RecordPage(
+                records=list(data),
+                server_time=response.server_time,
+                page_number=page,
+                more_records=more_records,
+                reread_ids=partial(self._page_ids, path, params, headers),
+            )
 
-            if not info.get("more_records"):
+            if not more_records:
                 return
             next_token = info.get("next_page_token")
             if page_token is not None or page * self.per_page >= self.PAGE_PARAM_RECORD_LIMIT:
@@ -127,6 +138,10 @@ class RecordsClient:
                     )
                 page_token = str(next_token)
             page += 1
+
+    def _page_ids(self, path: str, params: Mapping[str, Any], headers: Mapping[str, str] | None) -> list[str]:
+        response = self._client.get(path, params=params, headers=headers)
+        return [str(record["id"]) for record in (response.body or {}).get("data") or []]
 
     def fetch_by_ids(self, module: str, ids: Sequence[str], fields: Sequence[str]) -> list[dict[str, Any]]:
         path = _module_path(module)

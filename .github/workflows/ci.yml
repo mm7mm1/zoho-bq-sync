@@ -12,12 +12,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to commit SHAs: a moved tag cannot change what runs here.
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
       # The ruff pin lives in requirements-dev.txt, so local runs and CI use the same version.
@@ -27,9 +31,12 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
@@ -42,14 +49,17 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         # 3.11 is the floor in pyproject.toml and the Docker base image; 3.14 catches breakage on a current release.
         python-version: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -59,3 +69,17 @@ jobs:
       - run: pip install -r requirements-dev.txt
       # Integration tests are deselected by the pytest addopts: they need a live Zoho org and BigQuery.
       - run: python -m pytest tests -q
+
+  image:
+    # Built for linux/amd64, as Cloud Run needs it. Nothing is pushed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/amd64 -t zoho-bq-sync:ci .
+      - run: test "$(docker run --rm --entrypoint id zoho-bq-sync:ci -u)" = 10001
+      # Imports the installed package and its dependencies without any configuration.
+      - run: docker run --rm zoho-bq-sync:ci sync --help
+      - run: docker run --rm --entrypoint python zoho-bq-sync:ci -c "import zoho_bq_sync.sync.engine, zoho_bq_sync.warehouse.bigquery"

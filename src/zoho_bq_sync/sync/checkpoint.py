@@ -3,11 +3,14 @@
 The list API paginates by offset over records sorted by Modified_Time. If a record is
 edited while we page, it jumps to the end of the result set and every later record
 shifts one position left - one record can slide from the next page onto a page we have
-already read and is silently skipped. Advancing the checkpoint to max(Modified_Time)
-would then lose that record forever.
+already read and is silently skipped. A deletion on a page already read shifts the list
+in the same way. Advancing the checkpoint to max(Modified_Time) would then lose the
+skipped record forever.
 
 Rule used here: a page is "clean" if it was served (Zoho Date header) before the first
-modification that happened during extraction. Records on clean pages were read
+modification that happened during extraction, and the extraction did not find that the
+list had shifted before it (see extract.find_shift: a deletion leaves no Modified_Time,
+and a record saved twice shows only the later one). Records on clean pages were read
 consistently, so the checkpoint is the max Modified_Time among them. Data from later
 pages is still merged (idempotently); the next run simply re-reads from the safe point.
 """
@@ -36,18 +39,24 @@ def compute_safe_checkpoint(
     pages: Sequence[PageMeta],
     previous: datetime | None,
     until: datetime | None = None,
+    clean_pages: int | None = None,  # how many leading pages preceded a shift of the list; None: it did not shift
 ) -> CheckpointDecision:
+    shifted = clean_pages is not None
     all_times = [t for page in pages for t in page.modified_times]
     if not all_times:
-        return CheckpointDecision(previous, False, 0)
+        return CheckpointDecision(previous, shifted, 0)
 
     extraction_start = pages[0].fetched_at
     # ">=" because Modified_Time and the Date header have one-second resolution.
     concurrent = [t for t in all_times if t >= extraction_start]
-    if concurrent:
-        first_change = min(concurrent)
+    if concurrent or shifted:
+        first_change = min(concurrent, default=None)
         clean_times = [
-            t for page in pages if page.fetched_at < first_change for t in page.modified_times if t < extraction_start
+            t
+            for page in pages[:clean_pages]
+            if first_change is None or page.fetched_at < first_change
+            for t in page.modified_times
+            if t < extraction_start
         ]
         candidate = max(clean_times) if clean_times else None
     else:
@@ -57,4 +66,4 @@ def compute_safe_checkpoint(
         candidate = until
     if candidate is None or (previous is not None and candidate < previous):
         candidate = previous  # a checkpoint never moves backwards
-    return CheckpointDecision(candidate, bool(concurrent), len(concurrent))
+    return CheckpointDecision(candidate, bool(concurrent) or shifted, len(concurrent))

@@ -1,4 +1,4 @@
--- Step 4b: subform rows in their own table; parent_id is the Zoho id of the booking
+-- Subform rows in their own table; parent_id is the Zoho id of the booking
 SELECT
   parent_id,
   _row_index,

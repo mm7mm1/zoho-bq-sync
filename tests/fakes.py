@@ -6,12 +6,13 @@ import copy
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
-from zoho_bq_sync.errors import SafetyCheckError
+from zoho_bq_sync.errors import ApiBudgetExceeded, SafetyCheckError
 from zoho_bq_sync.schema.evolution import ExistingColumn
 from zoho_bq_sync.schema.model import Column, TableSpec
-from zoho_bq_sync.warehouse.base import ApplyBatch, ApplyStats, SyncState
+from zoho_bq_sync.warehouse.base import MIN_GUARDED_CHILD_DELETES, ApplyBatch, ApplyStats, SyncState
 from zoho_bq_sync.zoho.metadata import ZohoField, ZohoModule
 from zoho_bq_sync.zoho.records import RecordPage, parse_zoho_datetime
 
@@ -97,12 +98,22 @@ class FakeMetadata:
 
 
 class FakeRecords:
-    """In-memory Zoho module store with list/detail/deleted/count semantics."""
+    """In-memory Zoho module store with list/detail/deleted/count semantics.
+
+    Every page is cut from the store as it is at that moment, as offset paging does, so a change
+    made between two pages (after_page) moves the records of the next one."""
 
     MAX_FIELDS_PER_REQUEST = 50
+    MAX_IDS_PER_REQUEST = 100
 
-    def __init__(self, clock: FakeClock, subform_fields: Sequence[str] = ()) -> None:
+    def __init__(
+        self, clock: FakeClock, subform_fields: Sequence[str] = (), *, per_page: int = 200, max_calls: int = 10**6
+    ) -> None:
         self.clock = clock
+        self.per_page = per_page
+        self.max_calls = max_calls
+        self.after_page: Callable[[int], None] | None = None  # called with the number of the page just served
+        self.reread_pages: list[int] = []
         self.store: dict[str, dict[str, dict[str, Any]]] = {}
         self.deleted: dict[str, list[dict[str, Any]]] = {}
         self.subform_fields = set(subform_fields)
@@ -110,6 +121,15 @@ class FakeRecords:
         self.deleted_calls: list[datetime | None] = []
         self.detail_calls = 0
         self.api_calls = 0
+
+    @property
+    def calls_left(self) -> int:
+        return max(0, self.max_calls - self.api_calls)
+
+    def _call(self) -> None:
+        if not self.calls_left:
+            raise ApiBudgetExceeded("budget reached")
+        self.api_calls += 1
 
     def upsert(self, module: str, record: dict[str, Any]) -> None:
         record = copy.deepcopy(record)
@@ -132,42 +152,59 @@ class FakeRecords:
         sort_order: str = "asc",
     ) -> Iterator[RecordPage]:
         self.list_calls.append({"module": module, "fields": list(fields), "since": modified_since})
-        self.api_calls += 1
-        rows = sorted(self.store.get(module, {}).values(), key=lambda r: (r["Modified_Time"], r["id"]))
-        if modified_since is not None:
-            rows = [r for r in rows if parse_zoho_datetime(r["Modified_Time"]) >= modified_since]
-        projected = []
-        for r in rows:
-            item = {"id": r["id"]}
-            for f in fields:
-                if f in self.subform_fields:
-                    continue  # the real list API returns only a count for subforms
-                item[f] = copy.deepcopy(r.get(f))
-            projected.append(item)
-        for i in range(0, len(projected), 200):
-            yield RecordPage(projected[i : i + 200], self.clock(), i // 200 + 1)
+
+        def serve(page: int) -> tuple[list[dict[str, Any]], bool]:
+            self._call()
+            key = "id" if sort_by == "id" else "Modified_Time"
+            rows = sorted(self.store.get(module, {}).values(), key=lambda r: (r[key], r["id"]))
+            if modified_since is not None:
+                rows = [r for r in rows if parse_zoho_datetime(r["Modified_Time"]) >= modified_since]
+            end = page * self.per_page
+            return rows[end - self.per_page : end], len(rows) > end
+
+        def reread(page: int) -> list[str]:
+            self.reread_pages.append(page)
+            return [r["id"] for r in serve(page)[0]]
+
+        page = 1
+        while True:
+            rows, more = serve(page)
+            if not rows:
+                return
+            projected = [
+                # the real list API returns only a count for subforms
+                {"id": r["id"], **{f: copy.deepcopy(r.get(f)) for f in fields if f not in self.subform_fields}}
+                for r in rows
+            ]
+            served_at = self.clock()
+            if self.after_page:
+                self.after_page(page)
+            yield RecordPage(projected, served_at, page, more, partial(reread, page))
+            if not more:
+                return
+            page += 1
 
     def fetch_by_ids(self, module: str, ids: Sequence[str], fields: Sequence[str]) -> list[dict[str, Any]]:
-        self.api_calls += 1
+        self._call()
         store = self.store.get(module, {})
         return [{"id": i, **{f: copy.deepcopy(store[i].get(f)) for f in fields}} for i in ids if i in store]
 
     def get_record(self, module: str, record_id: str) -> dict[str, Any] | None:
         self.detail_calls += 1
-        self.api_calls += 1
+        self._call()
         record = self.store.get(module, {}).get(record_id)
         return copy.deepcopy(record) if record else None
 
     def list_deleted(self, module: str, since: datetime | None) -> tuple[list[dict[str, Any]], datetime | None]:
         self.deleted_calls.append(since)
-        self.api_calls += 1
+        self._call()
         items = [
             d for d in self.deleted.get(module, []) if since is None or parse_zoho_datetime(d["deleted_time"]) >= since
         ]
         return copy.deepcopy(items), self.clock()
 
     def count(self, module: str) -> int:
-        self.api_calls += 1
+        self._call()
         return len(self.store.get(module, {}))
 
 
@@ -207,7 +244,7 @@ class InMemoryWarehouse:
         t = self.tables.get(table)
         if t is None:
             return None
-        return [ExistingColumn(c.name, c.type, c.mode) for c in t["columns"]]
+        return [ExistingColumn(c.name, c.type, c.mode, c.description) for c in t["columns"]]
 
     def create_table(self, spec: TableSpec) -> None:
         self.writes += 1
@@ -232,6 +269,10 @@ class InMemoryWarehouse:
 
     def read_states(self) -> list[SyncState]:
         return list(self.states.values())
+
+    def mark_full_sync_pending(self, module: str, reason: str) -> None:
+        self.writes += 1
+        self.states[module] = replace(self.states[module], full_sync_pending=reason)
 
     # data
     def rows(self, table: str) -> dict[str, dict[str, Any]]:
@@ -272,6 +313,38 @@ class InMemoryWarehouse:
                         continue  # stale same-version replay must not revive a soft-deleted row
             existing.update(row)
 
+    @staticmethod
+    def _missing(
+        rows: dict[str, dict[str, Any]], staged_ids: set[str], version: str | None, run_ts: datetime
+    ) -> list[str]:
+        """Active rows absent from a full read that is recent enough to speak for them."""
+        missing = []
+        for key, row in rows.items():
+            stamps = [_ts(row.get("_synced_at")), _ts(row.get(version)) if version else None]
+            if not row.get("_is_deleted") and key not in staged_ids and all(t is None or t < run_ts for t in stamps):
+                missing.append(key)
+        return missing
+
+    @staticmethod
+    def _removed_children(
+        rows: dict[str, dict[str, Any]], child_ids: set[str], parents: dict[str, dict[str, Any]], pv: str | None
+    ) -> list[str]:
+        """Active child rows that a re-read parent no longer has."""
+        removed = []
+        for key, row in rows.items():
+            parent = parents.get(row["parent_id"])
+            if row.get("_is_deleted") or parent is None or key in child_ids:
+                continue
+            row_version, read_version = _ts(row.get("_parent_modified_time")), _ts(parent.get(pv)) if pv else None
+            if row_version is None or read_version is None or read_version >= row_version:
+                removed.append(key)
+        return removed
+
+    @staticmethod
+    def _guard(would_delete: int, active: int, batch: ApplyBatch, min_deletes: int = 1) -> None:
+        if would_delete >= min_deletes and would_delete / active > batch.max_delete_fraction:
+            raise SafetyCheckError(f"would soft-delete {would_delete} of {active}")
+
     def apply_batch(self, batch: ApplyBatch) -> ApplyStats:
         if self.fail_next_apply is not None:
             exc, self.fail_next_apply = self.fail_next_apply, None
@@ -279,44 +352,41 @@ class InMemoryWarehouse:
         snapshot = copy.deepcopy(self.tables)
         parent = snapshot[batch.parent_spec.name]["rows"]
         pv = batch.parent_spec.version_column
-        staged_ids = {r["id"] for r in batch.parent_rows}
+        staged_parent = {r["id"]: r for r in batch.parent_rows}
+        staged_ids = set(staged_parent)
+        soft_deleted = dict(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
 
         if batch.soft_delete_missing:
-            active = [k for k, v in parent.items() if not v.get("_is_deleted")]
-            would = [k for k in active if k not in staged_ids]
-            if active and len(would) / len(active) > batch.max_delete_fraction:
-                raise SafetyCheckError(f"would soft-delete {len(would)} of {len(active)}")
+            self._guard(
+                len(self._missing(parent, staged_ids, pv, batch.run_ts)),
+                self.count_active(batch.parent_spec.name),
+                batch,
+            )
+        for child in batch.children if batch.parent_rows or batch.soft_delete_missing else ():
+            rows, child_ids = snapshot[child.spec.name]["rows"], {r["id"] for r in child.rows}
+            if batch.soft_delete_missing:
+                would = self._missing(rows, child_ids, child.spec.version_column, batch.run_ts)
+            else:
+                would = self._removed_children(rows, child_ids, staged_parent, pv)
+            self._guard(len(would), self.count_active(child.spec.name), batch, MIN_GUARDED_CHILD_DELETES)
 
         before = {k: dict(v) for k, v in parent.items()}
-        staged_parent = {r["id"]: r for r in batch.parent_rows}
         if batch.parent_rows or batch.soft_delete_missing:
             self._upsert(parent, batch.parent_rows, pv)
             if batch.soft_delete_missing:
-                for k, v in parent.items():
-                    if not v.get("_is_deleted") and k not in staged_ids:
-                        v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
+                for k in self._missing(parent, staged_ids, pv, batch.run_ts):
+                    parent[k].update(soft_deleted)
             for child in batch.children:
-                rows = snapshot[child.spec.name]["rows"]
+                rows, child_ids = snapshot[child.spec.name]["rows"], {r["id"] for r in child.rows}
                 self._upsert(rows, child.rows, child.spec.version_column)
-                child_ids = {r["id"] for r in child.rows}
-                for k, v in rows.items():
-                    p = staged_parent.get(v["parent_id"])
-                    if v.get("_is_deleted") or p is None or k in child_ids:
-                        continue
-                    if (
-                        pv
-                        and _ts(v.get("_parent_modified_time"))
-                        and _ts(p.get(pv))
-                        and _ts(p.get(pv)) < _ts(v.get("_parent_modified_time"))
-                    ):
-                        continue
-                    v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
-                    if pv and p.get(pv):
-                        v["_parent_modified_time"] = p[pv]
+                for k in self._removed_children(rows, child_ids, staged_parent, pv):
+                    read_version = staged_parent[rows[k]["parent_id"]].get(pv) if pv else None
+                    rows[k].update(soft_deleted)
+                    if read_version:
+                        rows[k]["_parent_modified_time"] = read_version
                 if batch.soft_delete_missing:
-                    for k, v in rows.items():
-                        if not v.get("_is_deleted") and k not in child_ids:
-                            v.update(_is_deleted=True, _deleted_at=batch.run_ts.isoformat(), _run_id=batch.run_id)
+                    for k in self._missing(rows, child_ids, child.spec.version_column, batch.run_ts):
+                        rows[k].update(soft_deleted)
 
         deleted_at: dict[str, datetime | None] = {}
         for d in batch.deleted:
@@ -341,7 +411,17 @@ class InMemoryWarehouse:
         inserted = len([k for k in parent if k not in before])
         updated = len([k for k in parent if k in before and parent[k] != before[k]])
         self.tables = snapshot
-        self.states[batch.module] = replace(batch.new_state, updated_at=batch.run_ts)
+        stored = self.states.get(batch.module)
+        pending = stored.full_sync_pending if stored else None
+        if batch.mode == "full" and pending == batch.settled_reason:
+            pending = None
+        self.states[batch.module] = replace(
+            batch.new_state,
+            # Both come from the stored row, as in upsert_state_sql: a replay is not a sync up to now, and
+            # a full run settles only the full read it was started for.
+            updated_at=batch.run_ts if batch.mode != "window" else (stored.updated_at if stored else None),
+            full_sync_pending=pending,
+        )
         self.writes += 1
         return ApplyStats([{"statement_type": "MERGE", "inserted": inserted, "updated": updated, "deleted": 0}])
 

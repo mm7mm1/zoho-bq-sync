@@ -42,13 +42,14 @@ def _fill_columns(row: dict[str, Any], source: dict[str, Any], spec: TableSpec, 
             ) from None
 
 
-def _meta(row: dict[str, Any], spec: TableSpec, ctx: RunContext, raw: dict[str, Any] | None) -> None:
+def _meta(row: dict[str, Any], spec: TableSpec, ctx: RunContext, raw: dict[str, Any]) -> None:
     row["_synced_at"] = ctx.run_ts_iso
     row["_run_id"] = ctx.run_id
     row["_is_deleted"] = False
     row["_deleted_at"] = None
     if spec.column("_raw_json") is not None:
-        row["_raw_json"] = to_json_text(raw) if raw is not None else None
+        # GET /{module}/{id} returns every field, so an excluded one has to be dropped here as well.
+        row["_raw_json"] = to_json_text({k: v for k, v in raw.items() if k not in spec.excluded_fields})
 
 
 def to_parent_row(

@@ -50,30 +50,16 @@ def test_empty_extraction_keeps_previous():
 
 def test_mode_decision():
     state = SyncState("M", "m", last_modified_time=t(-60))
-    kw = dict(new_columns=[], backfill_on_new_fields=False, has_version_field=True)
+    kw = dict(has_version_field=True, full_sync_pending=None)
     assert decide_mode(full_requested=False, window_requested=False, state=None, **kw)[0] == "full"
     assert decide_mode(full_requested=False, window_requested=False, state=state, **kw)[0] == "incremental"
     assert decide_mode(full_requested=True, window_requested=False, state=state, **kw)[0] == "full"
     assert decide_mode(full_requested=False, window_requested=True, state=state, **kw)[0] == "window"
-    assert (
-        decide_mode(
-            full_requested=False,
-            window_requested=False,
-            state=state,
-            new_columns=["t.c"],
-            backfill_on_new_fields=True,
-            has_version_field=True,
-        )[0]
-        == "full"
+    pending = decide_mode(
+        full_requested=False, window_requested=False, state=state, has_version_field=True, full_sync_pending="new table"
     )
-    assert (
-        decide_mode(
-            full_requested=False,
-            window_requested=False,
-            state=state,
-            new_columns=[],
-            backfill_on_new_fields=False,
-            has_version_field=False,
-        )[0]
-        == "full"
+    assert pending == ("full", "new table")
+    unversioned = decide_mode(
+        full_requested=False, window_requested=False, state=state, has_version_field=False, full_sync_pending=None
     )
+    assert unversioned[0] == "full"
