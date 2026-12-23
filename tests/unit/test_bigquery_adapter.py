@@ -135,15 +135,15 @@ def test_get_table_columns_normalizes_legacy_types():
     client.get_table.return_value = SimpleNamespace(
         schema=[
             bigquery.SchemaField("id", "STRING", mode="REQUIRED"),
-            bigquery.SchemaField("guests", "INTEGER"),
+            bigquery.SchemaField("guests", "INTEGER", description="Zoho field Guests: Guests (integer)"),
             bigquery.SchemaField("ok", "BOOLEAN"),
         ]
     )
     cols = BigQueryWarehouse(SETTINGS, client=client).get_table_columns("wedding_bookings")
-    assert [(c.name, c.type, c.mode) for c in cols] == [
-        ("id", "STRING", "REQUIRED"),
-        ("guests", "INT64", "NULLABLE"),
-        ("ok", "BOOL", "NULLABLE"),
+    assert [(c.name, c.type, c.mode, c.description) for c in cols] == [
+        ("id", "STRING", "REQUIRED", None),
+        ("guests", "INT64", "NULLABLE", "Zoho field Guests: Guests (integer)"),
+        ("ok", "BOOL", "NULLABLE", None),
     ]
 
 

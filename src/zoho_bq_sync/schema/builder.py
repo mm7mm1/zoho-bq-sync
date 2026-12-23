@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from ..zoho.metadata import ZohoField
 from ..zoho.records import MODIFIED_TIME
+from .evolution import ExistingColumn
 from .model import BOOL, INT64, REQUIRED, STRING, TIMESTAMP, Column, Kind, ModulePlan, TableSpec
 from .naming import NameAllocator, assert_safe_identifier, normalize_identifier
 from .type_mapping import DETAIL_ONLY_TYPES, map_field
@@ -16,6 +18,9 @@ CHILD_VERSION_COLUMN = "_parent_modified_time"
 # Subform rows carry a Parent_Id lookup; the pipeline owns the foreign key column instead.
 SUBFORM_MANAGED_FIELDS = frozenset({"id", "Parent_Id"})
 PARENT_MANAGED_FIELDS = frozenset({"id"})
+
+# Written at the start of every column description, so the next run knows which Zoho field fills the column.
+_COLUMN_OWNER = re.compile(r"^Zoho field ([^\s:]+): ")
 
 
 def meta_tail(store_raw_json: bool) -> list[Column]:
@@ -53,6 +58,16 @@ def _disambiguator(field: ZohoField) -> str:
     return fid[-6:] if fid else normalize_identifier(field.api_name)[:12]
 
 
+def _column_owners(existing: Sequence[ExistingColumn] | None) -> dict[str, str]:
+    """Zoho field (with the id/name part for lookups) -> the column that already holds its values."""
+    owners: dict[str, str] = {}
+    for column in existing or ():
+        match = _COLUMN_OWNER.match(column.description or "")
+        if match:
+            owners.setdefault(match.group(1), column.name.lower())
+    return owners
+
+
 def _excluded_fields(module: str, exclude: Iterable[str]) -> frozenset[str]:
     return frozenset(name.removeprefix(f"{module}.") for name in exclude if name.startswith(f"{module}."))
 
@@ -64,8 +79,9 @@ def _build_columns(
     tail: list[Column],
     managed: frozenset[str],
     exclude: frozenset[str],
+    owners: Mapping[str, str],
 ) -> tuple[list[Column], list[tuple[str, str]], list[str]]:
-    allocator = NameAllocator(c.name for c in head + tail)
+    allocator = NameAllocator([*(c.name for c in head + tail), *owners.values()])
     columns: list[Column] = []
     skipped: list[tuple[str, str]] = []
     warnings: list[str] = []
@@ -83,7 +99,8 @@ def _build_columns(
         base = normalize_identifier(field.api_name)
         for mapped in mapping.columns:
             desired = base if mapped.suffix is None else f"{base}_{mapped.suffix}"
-            name = allocator.allocate(desired, _disambiguator(field))
+            owner = field.api_name if mapped.suffix is None else f"{field.api_name}.{mapped.suffix}"
+            name = owners.get(owner) or allocator.allocate(desired, _disambiguator(field))
             columns.append(
                 Column(
                     name=name,
@@ -91,7 +108,7 @@ def _build_columns(
                     mode=mapped.mode,
                     source=field.api_name,
                     kind=mapped.kind,
-                    description=f"Zoho {field.label or field.api_name} ({field.data_type})"[:1024],
+                    description=f"Zoho field {owner}: {field.label or field.api_name} ({field.data_type})"[:1024],
                 )
             )
     return head + columns + tail, skipped, warnings
@@ -101,9 +118,12 @@ def table_name_for_module(module: str, overrides: Mapping[str, str]) -> str:
     return assert_safe_identifier(overrides.get(module) or normalize_identifier(module))
 
 
-def table_name_for_subform(parent_table: str, subform_field: str, overrides: Mapping[str, str]) -> str:
+def table_name_for_subform(parent_table: str, module: str, subform_field: str, overrides: Mapping[str, str]) -> str:
+    # Two modules may name a subform field the same, so Module.Subform wins over the bare field name.
     return assert_safe_identifier(
-        overrides.get(subform_field) or f"{parent_table}_{normalize_identifier(subform_field)}"
+        overrides.get(f"{module}.{subform_field}")
+        or overrides.get(subform_field)
+        or f"{parent_table}_{normalize_identifier(subform_field)}"
     )
 
 
@@ -115,13 +135,20 @@ def build_module_plan(
     table_name_overrides: Mapping[str, str] | None = None,
     exclude_fields: Iterable[str] = (),
     store_raw_json: bool = True,
+    existing_columns: Callable[[str], Sequence[ExistingColumn] | None] = lambda table: None,
 ) -> ModulePlan:
     overrides = dict(table_name_overrides or {})
     exclude = frozenset(exclude_fields)
     parent_table = table_name_for_module(module, overrides)
 
     parent_columns, skipped, warnings = _build_columns(
-        module, fields, parent_head(), meta_tail(store_raw_json), PARENT_MANAGED_FIELDS, exclude
+        module,
+        fields,
+        parent_head(),
+        meta_tail(store_raw_json),
+        PARENT_MANAGED_FIELDS,
+        exclude,
+        _column_owners(existing_columns(parent_table)),
     )
     version_column = next(
         (c.name for c in parent_columns if c.source == MODIFIED_TIME and c.type == TIMESTAMP and c.kind == Kind.SCALAR),
@@ -144,14 +171,21 @@ def build_module_plan(
         sub_fields = subform_fields.get(field.api_name)
         if sub_fields is None:
             raise ValueError(f"Subform metadata for {module}.{field.api_name} was not loaded")
+        child_table = table_name_for_subform(parent_table, module, field.api_name, overrides)
         child_columns, child_skipped, child_warnings = _build_columns(
-            field.api_name, sub_fields, child_head(), meta_tail(store_raw_json), SUBFORM_MANAGED_FIELDS, exclude
+            field.api_name,
+            sub_fields,
+            child_head(),
+            meta_tail(store_raw_json),
+            SUBFORM_MANAGED_FIELDS,
+            exclude,
+            _column_owners(existing_columns(child_table)),
         )
         skipped.extend((f"{field.api_name}.{name}", reason) for name, reason in child_skipped)
         warnings.extend(child_warnings)
         children.append(
             TableSpec(
-                name=table_name_for_subform(parent_table, field.api_name, overrides),
+                name=child_table,
                 zoho_module=field.associated_module or field.api_name,
                 columns=tuple(child_columns),
                 version_column=CHILD_VERSION_COLUMN,

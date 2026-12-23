@@ -63,6 +63,8 @@ def test_overrides_and_validation():
         load_settings({**BASE, "ZOHO_PAGE_SIZE": "500"})
     with pytest.raises(ConfigError, match="refresh_token"):
         load_settings({"GCP_PROJECT": "p", "ZOHO_CLIENT_ID": "id", "ZOHO_CLIENT_SECRET": "s"})
+    with pytest.raises(ConfigError, match="TABLE_NAME_OVERRIDES"):
+        load_settings({**BASE, "TABLE_NAME_OVERRIDES": "Items=line_items,Extras=line_items"})
 
 
 def test_project_must_be_explicit():

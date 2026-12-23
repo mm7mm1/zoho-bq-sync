@@ -2,6 +2,7 @@ import pytest
 
 from tests.fakes import zf
 from zoho_bq_sync.schema.builder import build_module_plan
+from zoho_bq_sync.schema.evolution import ExistingColumn
 from zoho_bq_sync.schema.model import Kind
 from zoho_bq_sync.schema.naming import NameAllocator, assert_safe_identifier, normalize_identifier
 from zoho_bq_sync.schema.type_mapping import map_field
@@ -140,6 +141,49 @@ def test_default_child_table_name_and_exclusions():
     assert plan.children[0].name == "wedding_bookings_booked_services"
     assert "package_price" not in plan.parent.column_names and "_raw_json" not in plan.parent.column_names
     assert ("Package_Price", "excluded by ZOHO_EXCLUDE_FIELDS") in plan.skipped_fields
+
+
+def test_module_and_subform_key_wins_over_the_subform_name():
+    plan = build_module_plan(
+        "Wedding_Bookings",
+        _wedding_fields(),
+        {"Booked_Services": _service_fields()},
+        table_name_overrides={"Booked_Services": "services", "Wedding_Bookings.Booked_Services": "wedding_services"},
+    )
+    assert plan.children[0].name == "wedding_services"
+
+
+def _existing(spec):
+    return [ExistingColumn(c.name, c.type, c.mode, c.description) for c in spec.columns]
+
+
+def test_removed_field_does_not_pass_its_column_to_another_field():
+    vendor, vendor_name = zf("Vendor", "lookup", "100001"), zf("Vendor_Name", "text", "100002")
+    before = build_module_plan("Deals", [vendor, vendor_name], {}).parent
+    assert before.column("vendor_name").source == "Vendor"
+    assert before.column("vendor_name_100002").source == "Vendor_Name"
+
+    tables = {"deals": _existing(before)}
+    after = build_module_plan("Deals", [vendor_name], {}, existing_columns=tables.get).parent
+    assert after.column("vendor_name") is None and after.column("vendor_name_100002").source == "Vendor_Name"
+    # A field created later cannot take the old column either, and the lookup gets its own back.
+    late = zf("vendor_name", "text", "100003")
+    restored = build_module_plan("Deals", [vendor, vendor_name, late], {}, existing_columns=tables.get).parent
+    assert {c.name: c.source for c in restored.data_columns} == {
+        "vendor_id": "Vendor",
+        "vendor_name": "Vendor",
+        "vendor_name_100002": "Vendor_Name",
+        "vendor_name_100003": "vendor_name",
+    }
+
+
+def test_subform_columns_keep_their_fields_too():
+    subform = zf("Items", "subform", "1")
+    vendor, vendor_name = zf("Vendor", "lookup", "10"), zf("Vendor_Name", "text", "11")
+    before = build_module_plan("Deals", [subform], {"Items": [vendor, vendor_name]}).children[0]
+    tables = {"deals_items": _existing(before)}
+    after = build_module_plan("Deals", [subform], {"Items": [vendor_name]}, existing_columns=tables.get).children[0]
+    assert [c.name for c in after.data_columns] == ["vendor_name_11"]
 
 
 def test_module_without_detail_only_fields_uses_list_api():

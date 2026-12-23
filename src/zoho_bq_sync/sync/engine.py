@@ -462,6 +462,7 @@ class SyncEngine:
             table_name_overrides=self._settings.table_name_overrides,
             exclude_fields=self._settings.exclude_fields,
             store_raw_json=self._settings.store_raw_json,
+            existing_columns=self._wh.get_table_columns,
         )
         for warning in plan.warnings:
             log_event(logger, "type_mapping_fallback", logging.WARNING, detail=warning)

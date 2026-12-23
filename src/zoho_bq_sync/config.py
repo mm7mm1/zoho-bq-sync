@@ -202,11 +202,14 @@ def load_sync_settings(env: Mapping[str, str]) -> SyncSettings:
     fraction = _float(env, "MAX_DELETE_FRACTION", 0.5)
     if not 0 <= fraction <= 1:
         raise ConfigError("MAX_DELETE_FRACTION must be between 0 and 1")
+    overrides = _mapping(env, "TABLE_NAME_OVERRIDES")
+    if len(set(overrides.values())) < len(overrides):
+        raise ConfigError("TABLE_NAME_OVERRIDES maps two keys to one table; their rows would delete each other")
     return SyncSettings(
         modules=_csv(env, "ZOHO_MODULES"),
         exclude_modules=_csv(env, "ZOHO_EXCLUDE_MODULES"),
         overlap_seconds=_int(env, "SYNC_OVERLAP_SECONDS", 300),
-        table_name_overrides=_mapping(env, "TABLE_NAME_OVERRIDES"),
+        table_name_overrides=overrides,
         exclude_fields=frozenset(_csv(env, "ZOHO_EXCLUDE_FIELDS")),
         backfill_on_new_fields=_bool(env, "BACKFILL_ON_NEW_FIELDS", False),
         max_delete_fraction=fraction,

@@ -207,7 +207,7 @@ class InMemoryWarehouse:
         t = self.tables.get(table)
         if t is None:
             return None
-        return [ExistingColumn(c.name, c.type, c.mode) for c in t["columns"]]
+        return [ExistingColumn(c.name, c.type, c.mode, c.description) for c in t["columns"]]
 
     def create_table(self, spec: TableSpec) -> None:
         self.writes += 1

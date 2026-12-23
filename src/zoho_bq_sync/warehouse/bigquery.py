@@ -111,7 +111,8 @@ class BigQueryWarehouse:
         except gexc.NotFound:
             return None
         return [
-            ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper()) for f in bq_table.schema
+            ExistingColumn(f.name, canonical_type(f.field_type), (f.mode or NULLABLE).upper(), f.description)
+            for f in bq_table.schema
         ]
 
     def _create(self, name: str, columns: Sequence[Column], *, clustering: Sequence[str], description: str) -> None:

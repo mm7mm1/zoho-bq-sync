@@ -116,4 +116,5 @@ one transaction per module, a hard API budget and a warehouse protocol.
 
 Column names come from the Zoho API name, lowercased, with non-`[a-z0-9_]` characters replaced.
 A leading `_` is reserved for pipeline columns. Collisions are resolved deterministically by Zoho
-field id order.
+field id order. Each column description starts with the Zoho field it belongs to
+(`Zoho field Vendor.name: ...`), and a later run keeps that assignment. Do not edit that part.

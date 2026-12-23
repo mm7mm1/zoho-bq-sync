@@ -116,6 +116,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
             table_name_overrides=settings.sync.table_name_overrides,
             exclude_fields=settings.sync.exclude_fields,
             store_raw_json=settings.sync.store_raw_json,
+            existing_columns=warehouse.get_table_columns if warehouse is not None else lambda table: None,
         )
         zoho_types = {f.api_name: f.data_type for f in fields}
         for sub in subforms.values():
