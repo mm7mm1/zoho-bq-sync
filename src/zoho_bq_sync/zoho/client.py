@@ -79,6 +79,10 @@ class ZohoClient:
         self.calls_made = 0
         self.credits_remaining: int | None = None
 
+    @property
+    def calls_left(self) -> int:
+        return max(0, self._max_calls - self.calls_made)
+
     # -- public verbs -----------------------------------------------------------------
     def get(
         self, path: str, params: Mapping[str, Any] | None = None, headers: Mapping[str, str] | None = None

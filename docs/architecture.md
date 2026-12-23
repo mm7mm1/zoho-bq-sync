@@ -44,6 +44,9 @@ sequenceDiagram
   end
   E->>B: create table / ADD COLUMN / ALTER COLUMN SET DATA TYPE (additive DDL)
   E->>Z: GET Wedding_Bookings?fields=Modified_Time&sort_by=Modified_Time (If-Modified-Since: checkpoint-overlap)
+  opt more than one page
+    E->>Z: the same request for every page but the last (has the list shifted?)
+  end
   loop per changed record (subform module)
     E->>Z: GET Wedding_Bookings/{id}
   end

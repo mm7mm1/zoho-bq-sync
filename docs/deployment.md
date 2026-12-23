@@ -54,7 +54,8 @@ The declarative alternative to `deploy_job.sh` is
 
 - `--tasks 1 --parallelism 1`. Zoho concurrency is per app, and sequential modules keep it at 1.
 - `--max-retries 1`. A retried task is safe because writes are idempotent and the checkpoint is
-  transactional.
+  transactional. It gets a new API budget, so an execution that fails twice can spend up to
+  2 x `ZOHO_MAX_API_CALLS_PER_RUN`.
 - `--task-timeout 3600s`. Increase it for big initial loads, or use Bulk Read (see zoho_api_notes.md).
 - Overlapping executions (a manual run during the scheduled one) are safe. Concurrent
   transactions on the same table abort one side, which is retried. Versioned MERGE prevents

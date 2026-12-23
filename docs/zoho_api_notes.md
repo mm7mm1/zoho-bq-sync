@@ -29,10 +29,14 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
   It is never the wall-clock time, so a clock skew between GCP and Zoho cannot lose records.
 - The overlap (default 300 s) covers the one-second timestamp resolution and the unclear
   inclusive/exclusive semantics of `If-Modified-Since`. Duplicates are harmless because of MERGE.
-- **Pagination drift.** Offsets shift when a record is edited mid-run, and a record can be
-  skipped. The pipeline records Zoho's `Date` header per page. It only advances the checkpoint
-  over pages served before the first record whose `Modified_Time` falls after extraction started.
-  It logs `pagination_drift_detected` when that happens.
+- **Pagination drift.** Offsets shift when a record is edited or deleted mid-run, and a record can be
+  skipped. The pipeline records Zoho's `Date` header per page, and after paging it requests every
+  page but the last again and compares the ids. It only advances the checkpoint over pages served
+  before the first record whose `Modified_Time` falls after extraction started, and before the first
+  page that has changed. It logs `pagination_drift_detected` when that happens.
+- **Assumption about `page_token`:** beyond 2,000 records a page is requested again with the token
+  that served it. The docs say a token is valid for 24 hours and bound to its parameters; they do not
+  say outright that it can be used twice. If Zoho refuses it, the module fails and nothing is written.
 - **Subforms.** The list API returns only a count for a subform. Modules with subforms (or
   multi-lookups) are listed as `id + Modified_Time`, then each changed record is fetched with
   `GET /{module}/{id}`. That costs 1 credit per changed record. For high-volume modules, see the
@@ -62,7 +66,8 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
   of sleeping for hours when credits are gone.
 - `X-API-CREDITS-REMAINING` is sent only after 50% of the daily credits are used. It is logged
   as `zoho_credits_low`.
-- `ZOHO_MAX_API_CALLS_PER_RUN` is a hard stop, so one bad run cannot starve other integrations.
+- `ZOHO_MAX_API_CALLS_PER_RUN` is a hard stop, so one bad run cannot starve other integrations. It
+  counts one process: a Cloud Run retry of a failed task starts from zero again.
 - Writes (seed script) are not retried on 5xx or timeouts, which could duplicate records.
   They are retried only on 429, which means the request was rejected before processing.
 

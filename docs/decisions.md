@@ -33,14 +33,23 @@ edit), [zoho_api_notes.md](zoho_api_notes.md) flags it and
 
 **Context.** The list API paginates by offset over records sorted by `Modified_Time`. A record
 edited during the run jumps to the end, the rest shift left, and one record can slide onto a page
-already read. Advancing the checkpoint to the max `Modified_Time` seen would lose it for good.
+already read. A deletion shifts the list in the same way but leaves no `Modified_Time` to notice.
+Advancing the checkpoint to the max `Modified_Time` seen would lose the skipped record for good,
+and a full resync would take it for deleted.
 
-**Decision.** The checkpoint advances only over pages Zoho served before the first edit made
-during extraction ([sync/checkpoint.py](../src/zoho_bq_sync/sync/checkpoint.py)). Later pages are
-still merged; the next run re-reads from the safe point.
+**Decision.** After a listing of more than one page, every page that had a next one is requested
+again ([sync/extract.py](../src/zoho_bq_sync/sync/extract.py)). If the ids on it are no longer the
+same, the list has shifted. The checkpoint advances only over the pages before the first shift and
+before the first edit made during extraction
+([sync/checkpoint.py](../src/zoho_bq_sync/sync/checkpoint.py)), and a full resync skips its
+missing-row step and leaves the deletion checkpoint where it was. Later pages are still merged; the
+next run re-reads from the safe point. Polling the deleted-records endpoint instead would be
+cheaper, but Zoho does not document how soon a deletion appears there, and it would not show a
+record that left the list for another reason.
 
-**Cost.** On a busy org the checkpoint moves more slowly than the data, so runs re-read more
-records than strictly changed.
+**Cost.** A listing of `n` pages costs `n - 1` more calls; one page (200 records) costs nothing.
+On a busy org the checkpoint moves more slowly than the data, so runs re-read more records than
+strictly changed.
 
 ## 4. Load jobs into staging tables, not streaming inserts
 
@@ -113,11 +122,13 @@ subform module that needs one call per changed record, could starve every other 
 
 **Decision.** The client counts calls and raises `ApiBudgetExceeded` at
 `ZOHO_MAX_API_CALLS_PER_RUN` (2000 by default). The error tells the operator to check the org's
-daily credits before raising it.
+daily credits before raising it. Once a module is listed, the calls it still needs are known. If
+they do not fit, it fails at once and leaves the budget to the modules after it.
 
 **Cost.** A backfill larger than the budget cannot finish: the checkpoint only moves with a
-committed batch, so every run starts from the same place and stops at the same cap until someone
-raises it.
+committed batch, so every run starts from the same place and fails at the same point until someone
+raises the cap. The budget is per process. Cloud Run repeats a failed task once
+(`--max-retries 1`), so one scheduled execution can spend up to twice the cap.
 
 ## 9. The warehouse behind a small protocol
 

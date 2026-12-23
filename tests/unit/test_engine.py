@@ -245,6 +245,19 @@ def test_two_subforms_cannot_share_a_table(env):
     assert set(env[3].active("line_items")) == {"os1"} and set(env[3].active("quote_items")) == {"qs1"}
 
 
+def test_module_that_cannot_fit_the_budget_leaves_it_to_the_others(env):
+    clock, metadata, records, wh = two_modules(env)
+    for n in range(50):
+        records.upsert("Orders", {"id": f"big{n}", "Name": "o", "Items": []})
+    records.max_calls = 30
+    with pytest.raises(SyncRunFailed) as exc:
+        run((clock, metadata, records, wh), settings=SyncSettings(modules=("Orders", "Quotes")))
+    orders, quotes = exc.value.report.modules
+    assert "ApiBudgetExceeded" in orders.error and "51 listed records" in orders.error
+    assert quotes.status == "success" and set(wh.active("quotes")) == {"q1"}
+    assert records.detail_calls == 1  # nothing was spent on records that could not all be read
+
+
 def subform_env(env, bookings, rows_each):
     clock, metadata, _, wh = env
     records = FakeRecords(clock, subform_fields=["Booked_Services"])

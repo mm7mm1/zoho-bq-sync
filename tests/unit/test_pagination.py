@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from tests.fakes import FakeResponse, FakeSession, StaticAuth
-from zoho_bq_sync.errors import ZohoApiError
+from zoho_bq_sync.errors import ApiBudgetExceeded, ZohoApiError
 from zoho_bq_sync.sync.extract import extract_module, split_field_chunks
 from zoho_bq_sync.zoho.client import ZohoClient
 from zoho_bq_sync.zoho.records import RecordsClient, format_zoho_datetime
@@ -58,6 +58,21 @@ def test_switches_to_page_token_beyond_2000_records():
     assert session.calls[11]["params"]["page_token"] == "tok11"
 
 
+def test_page_is_reread_with_the_request_that_served_it():
+    since = datetime(2026, 11, 16, 8, 0, tzinfo=UTC)
+    responses = [page([p], True, token=f"tok{p}") for p in range(1, 12)] + [page([12], False)]
+    rc, session = records_client([*responses, page([2], True), page([12], False), FakeResponse(204)])
+    pages = list(rc.iter_pages("Leads", ["Modified_Time"], modified_since=since))
+    assert [p.more_records for p in pages] == [True] * 11 + [False]
+
+    assert pages[0].reread_ids() == ["2"]
+    assert pages[10].reread_ids() == ["12"]  # reached with page_token, not with a page number
+    assert pages[10].reread_ids() == []
+    for reread, original in ((12, 0), (13, 10), (14, 10)):
+        assert session.calls[reread]["params"] == session.calls[original]["params"]
+        assert session.calls[reread]["headers"]["If-Modified-Since"] == "2026-11-16T08:00:00+00:00"
+
+
 def test_missing_page_token_beyond_limit_fails_loudly():
     responses = [page([p], True) for p in range(1, 11)]
     rc, _ = records_client(responses)
@@ -86,6 +101,8 @@ def test_field_chunks_always_include_version_field():
 
 class ChunkSource:
     MAX_FIELDS_PER_REQUEST = 50
+    MAX_IDS_PER_REQUEST = 100
+    calls_left = 100
 
     def __init__(self):
         self.by_ids_calls = []
@@ -97,6 +114,8 @@ class ChunkSource:
             [{"id": "1", "Modified_Time": "2026-11-17T09:00:00+00:00", "F0": "a"}],
             datetime(2026, 11, 17, 10, tzinfo=UTC),
             1,
+            more_records=False,
+            reread_ids=lambda: ["1"],
         )
 
     def fetch_by_ids(self, module, ids, fields):
@@ -122,6 +141,21 @@ def test_extra_field_chunks_merged_by_id_keeping_first_version():
     # The first chunk's version stamp wins so a mid-extraction edit is re-fetched next run.
     assert record["Modified_Time"] == "2026-11-17T09:00:00+00:00"
     assert len(source.by_ids_calls) == 1
+
+
+def test_field_chunks_that_do_not_fit_the_budget_are_not_started():
+    source = ChunkSource()
+    source.calls_left = 2  # one chunk of ids, then the deleted-records poll and the count
+    with pytest.raises(ApiBudgetExceeded, match="need 3 more Zoho API calls, 2 are left"):
+        extract_module(
+            source,
+            "Leads",
+            ["Modified_Time"] + [f"F{i}" for i in range(60)],
+            requires_record_fetch=False,
+            since=None,
+            until=None,
+        )
+    assert source.by_ids_calls == []
 
 
 def test_by_ids_requests_are_chunked_by_100():

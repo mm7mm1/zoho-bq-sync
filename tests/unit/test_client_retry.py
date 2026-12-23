@@ -120,6 +120,7 @@ def test_api_budget_stops_before_exceeding():
     client, session, _, _ = make([OK, OK, OK], max_calls=2)
     client.get("Leads")
     client.get("Leads")
+    assert client.calls_left == 0
     with pytest.raises(ApiBudgetExceeded):
         client.get("Leads")
     assert len(session.calls) == 2

@@ -340,6 +340,7 @@ class SyncEngine:
             extraction.pages,
             previous=None if mode == "full" else result.checkpoint_before,
             until=until,
+            clean_pages=extraction.clean_pages,
         )
         result.drift_detected = decision.drift_detected
         # A manual replay window must never move the checkpoint (it could skip a gap).
@@ -350,6 +351,7 @@ class SyncEngine:
                 "pagination_drift_detected",
                 logging.WARNING,
                 concurrent_modifications=decision.concurrent_modifications,
+                list_shifted=extraction.clean_pages is not None,
                 safe_checkpoint=_iso(decision.checkpoint),
             )
         log_event(
@@ -386,11 +388,10 @@ class SyncEngine:
 
         # -- deletions
         deleted: list[dict[str, Any]] = []
-        deleted_checkpoint = state.last_deleted_check if state else None
+        # Moves only when this run has applied every deletion before the new point.
+        deleted_checkpoint = (state.last_deleted_check or state.last_modified_time) if state else None
         if mode == "incremental":
-            assert state is not None
-            base = state.last_deleted_check or state.last_modified_time
-            poll_since = base - overlap if base else None
+            poll_since = deleted_checkpoint - overlap if deleted_checkpoint else None
             items, server_time = self._records.list_deleted(module.api_name, poll_since)
             for item in items:
                 if item.get("id") in (None, ""):
@@ -400,8 +401,11 @@ class SyncEngine:
                     {"id": str(item["id"]), "deleted_time": _iso(deleted_at), "deleted_type": item.get("type")}
                 )
             deleted_checkpoint = server_time or self._clock()
-        elif mode == "full":
-            deleted_checkpoint = extraction.pages[0].fetched_at if extraction.pages else self._clock()
+        elif mode == "full" and not decision.drift_detected:
+            # The missing-row step covers every deletion before the listing, except of rows that a
+            # concurrent run wrote after this run started.
+            listed_from = extraction.pages[0].fetched_at if extraction.pages else self.run_ts
+            deleted_checkpoint = min(self.run_ts, listed_from)
         result.deleted_records = len(deleted)
 
         soft_delete_missing = mode == "full" and not decision.drift_detected

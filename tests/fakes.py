@@ -6,9 +6,10 @@ import copy
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
-from zoho_bq_sync.errors import SafetyCheckError
+from zoho_bq_sync.errors import ApiBudgetExceeded, SafetyCheckError
 from zoho_bq_sync.schema.evolution import ExistingColumn
 from zoho_bq_sync.schema.model import Column, TableSpec
 from zoho_bq_sync.warehouse.base import MIN_GUARDED_CHILD_DELETES, ApplyBatch, ApplyStats, SyncState
@@ -97,12 +98,22 @@ class FakeMetadata:
 
 
 class FakeRecords:
-    """In-memory Zoho module store with list/detail/deleted/count semantics."""
+    """In-memory Zoho module store with list/detail/deleted/count semantics.
+
+    Every page is cut from the store as it is at that moment, as offset paging does, so a change
+    made between two pages (after_page) moves the records of the next one."""
 
     MAX_FIELDS_PER_REQUEST = 50
+    MAX_IDS_PER_REQUEST = 100
 
-    def __init__(self, clock: FakeClock, subform_fields: Sequence[str] = ()) -> None:
+    def __init__(
+        self, clock: FakeClock, subform_fields: Sequence[str] = (), *, per_page: int = 200, max_calls: int = 10**6
+    ) -> None:
         self.clock = clock
+        self.per_page = per_page
+        self.max_calls = max_calls
+        self.after_page: Callable[[int], None] | None = None  # called with the number of the page just served
+        self.reread_pages: list[int] = []
         self.store: dict[str, dict[str, dict[str, Any]]] = {}
         self.deleted: dict[str, list[dict[str, Any]]] = {}
         self.subform_fields = set(subform_fields)
@@ -110,6 +121,15 @@ class FakeRecords:
         self.deleted_calls: list[datetime | None] = []
         self.detail_calls = 0
         self.api_calls = 0
+
+    @property
+    def calls_left(self) -> int:
+        return max(0, self.max_calls - self.api_calls)
+
+    def _call(self) -> None:
+        if not self.calls_left:
+            raise ApiBudgetExceeded("budget reached")
+        self.api_calls += 1
 
     def upsert(self, module: str, record: dict[str, Any]) -> None:
         record = copy.deepcopy(record)
@@ -132,42 +152,59 @@ class FakeRecords:
         sort_order: str = "asc",
     ) -> Iterator[RecordPage]:
         self.list_calls.append({"module": module, "fields": list(fields), "since": modified_since})
-        self.api_calls += 1
-        rows = sorted(self.store.get(module, {}).values(), key=lambda r: (r["Modified_Time"], r["id"]))
-        if modified_since is not None:
-            rows = [r for r in rows if parse_zoho_datetime(r["Modified_Time"]) >= modified_since]
-        projected = []
-        for r in rows:
-            item = {"id": r["id"]}
-            for f in fields:
-                if f in self.subform_fields:
-                    continue  # the real list API returns only a count for subforms
-                item[f] = copy.deepcopy(r.get(f))
-            projected.append(item)
-        for i in range(0, len(projected), 200):
-            yield RecordPage(projected[i : i + 200], self.clock(), i // 200 + 1)
+
+        def serve(page: int) -> tuple[list[dict[str, Any]], bool]:
+            self._call()
+            key = "id" if sort_by == "id" else "Modified_Time"
+            rows = sorted(self.store.get(module, {}).values(), key=lambda r: (r[key], r["id"]))
+            if modified_since is not None:
+                rows = [r for r in rows if parse_zoho_datetime(r["Modified_Time"]) >= modified_since]
+            end = page * self.per_page
+            return rows[end - self.per_page : end], len(rows) > end
+
+        def reread(page: int) -> list[str]:
+            self.reread_pages.append(page)
+            return [r["id"] for r in serve(page)[0]]
+
+        page = 1
+        while True:
+            rows, more = serve(page)
+            if not rows:
+                return
+            projected = [
+                # the real list API returns only a count for subforms
+                {"id": r["id"], **{f: copy.deepcopy(r.get(f)) for f in fields if f not in self.subform_fields}}
+                for r in rows
+            ]
+            served_at = self.clock()
+            if self.after_page:
+                self.after_page(page)
+            yield RecordPage(projected, served_at, page, more, partial(reread, page))
+            if not more:
+                return
+            page += 1
 
     def fetch_by_ids(self, module: str, ids: Sequence[str], fields: Sequence[str]) -> list[dict[str, Any]]:
-        self.api_calls += 1
+        self._call()
         store = self.store.get(module, {})
         return [{"id": i, **{f: copy.deepcopy(store[i].get(f)) for f in fields}} for i in ids if i in store]
 
     def get_record(self, module: str, record_id: str) -> dict[str, Any] | None:
         self.detail_calls += 1
-        self.api_calls += 1
+        self._call()
         record = self.store.get(module, {}).get(record_id)
         return copy.deepcopy(record) if record else None
 
     def list_deleted(self, module: str, since: datetime | None) -> tuple[list[dict[str, Any]], datetime | None]:
         self.deleted_calls.append(since)
-        self.api_calls += 1
+        self._call()
         items = [
             d for d in self.deleted.get(module, []) if since is None or parse_zoho_datetime(d["deleted_time"]) >= since
         ]
         return copy.deepcopy(items), self.clock()
 
     def count(self, module: str) -> int:
-        self.api_calls += 1
+        self._call()
         return len(self.store.get(module, {}))
 
 

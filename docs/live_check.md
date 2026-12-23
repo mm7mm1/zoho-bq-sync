@@ -80,6 +80,19 @@ Run the queries in `sql/demo/` with
 An incremental run re-reads everything modified within the overlap window (300 s by default)
 before the checkpoint, so it can list more records than were edited.
 
+## Several list pages
+
+The seeded org fits on one page. A small page size exercises the paging:
+
+```bash
+ZOHO_PAGE_SIZE=3 python -m zoho_bq_sync sync --full --summary
+```
+
+Expected: `drift_detected: false`. After a listing of several pages, every page but the last is
+requested again to see whether the list has shifted. If `pagination_drift_detected` appears while
+nobody is editing, Zoho does not keep the order of records with the same `Modified_Time` between two
+requests, and a full resync of a multi-page module would never soft-delete missing rows.
+
 ## Subform edits and the parent `Modified_Time`
 
 Edit **only** a subform row of one booking in the Zoho UI, at least 5 minutes after the last other
