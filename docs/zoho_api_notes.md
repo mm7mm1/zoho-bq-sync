@@ -73,6 +73,14 @@ References: [Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-rec
 
 ## Known limitations and alternatives (not implemented)
 
+- **Converted leads.** Get Records returns only non-converted leads unless `converted=true` or
+  `converted=both` is sent, and the pipeline does not send it. A converted lead therefore stops being
+  listed: its row keeps the old status until `sync --full` soft-deletes it, and the record count check
+  can report a mismatch. Sending `converted=both` is not enough on its own, because the docs do not say
+  whether a conversion changes `Modified_Time`, whether the record count includes converted leads, or
+  whether they appear among the deleted records. Check that in a live org before relying on `Leads`.
+- **Long subforms.** The single-record response has a `$has_more` object that says whether a subform has
+  more rows than were returned. The pipeline does not read it, so such rows would be missing.
 - **`ZOHO_EXCLUDE_FIELDS` is not retroactive.** An excluded field reaches neither a column nor
   `_raw_json` from the next write of a row on. Older values stay in the column and in `_raw_json` of rows
   that are not written again: run `sync --full`, and clear the old column and soft-deleted rows by hand.

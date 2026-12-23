@@ -16,11 +16,11 @@ starts with `WB-SYN-`). Unit tests use clearly labelled mocks. Nothing has been 
 |---|---|
 | OAuth 2.0 | Refresh-token grant, the 1 h access token is cached and refreshed 5 min before expiry. Re-auth happens once on `INVALID_TOKEN`. A guard stops refresh storms (Zoho allows 10 tokens per 10 min). |
 | Data centers | `ZOHO_DC` = us, eu, in, au, jp, cn, ca, sa, us-developer, us-sandbox or eu-developer, plus explicit URL overrides |
-| Discovery | `GET /settings/modules` and `GET /settings/fields?module=` cover standard, custom and subform modules |
+| Discovery | `GET /settings/modules` and `GET /settings/fields?module=` cover standard, custom and subform modules. Converted leads are a known gap, see the limitations. |
 | Dynamic schema | Zoho `data_type` is mapped to a BigQuery type. New fields arrive as `ADD COLUMN` (NULLABLE). Safe widening uses `ALTER COLUMN SET DATA TYPE`. Nothing is ever dropped. |
 | Subforms | Each subform goes to its own child table with a `parent_id` FK. Rows removed in Zoho are soft-deleted when the parent is re-synced. |
-| Incremental | `If-Modified-Since` + `sort_by=Modified_Time`. The persistent checkpoint is drift-safe and has a configurable overlap. |
-| Deletions | `GET /{module}/deleted?type=all` handles incremental deletes. A full resync soft-deletes rows missing upstream and has a mass-delete guard. |
+| Incremental | `If-Modified-Since` + `sort_by=Modified_Time`. The persistent checkpoint stays behind any edit or deletion that shifted the list during paging, and has a configurable overlap. |
+| Deletions | `GET /{module}/deleted?type=all` handles incremental deletes. A full resync soft-deletes rows missing upstream. A mass-delete guard covers the module table and its subform tables. |
 | Idempotent writes | Load job into a staging table, then versioned `MERGE` statements and the checkpoint update in **one BigQuery transaction** |
 | Rate limits | Exponential backoff with jitter, `Retry-After`, a 429-aware client, `X-API-CREDITS-REMAINING` tracking and a per-run API-call budget |
 | Observability | JSON logs for Cloud Logging, `_sync_runs`, `_sync_state` and `_reconciliation` tables, a freshness command and log-based metrics |
@@ -122,15 +122,18 @@ RUN_LIVE_TESTS=1 BQ_TEST_PROJECT=<project> python -m pytest -m integration tests
 
 The unit tests cover OAuth refresh, pagination (`page` and `page_token`), field chunking, retry and
 backoff, field discovery, type mapping, schema evolution, subform normalization, MERGE SQL,
-drift-safe checkpoints, the BigQuery adapter (mocked client) and end-to-end orchestration.
+checkpoints, records edited or deleted between two pages, the BigQuery adapter (mocked client), the
+deploy scripts (stub `gcloud`) and end-to-end orchestration.
 The orchestration tests use an in-memory warehouse that models the SQL semantics.
 The live BigQuery test runs the generated SQL against a temporary dataset.
 
 ## Status and honest limitations
 
-- Verified here: 134 unit tests pass on Python 3.11 and 3.14, and CI runs them on every pull request.
-- Not yet verified: the live integration tests, the Docker build and the GCP deployment.
+- CI runs the 191 unit tests on Python 3.11 and 3.14 and builds the Docker image on every pull request.
+- Not yet verified: the live integration tests and the GCP deployment.
   Run them in your project first, following [docs/live_check.md](docs/live_check.md).
+- Leads: a converted lead drops out of the list Zoho returns by default, so its conversion is not replicated.
+  See [docs/zoho_api_notes.md](docs/zoho_api_notes.md#known-limitations-and-alternatives-not-implemented).
 - Zoho API behaviour that cannot be proven from the docs (e.g. whether an edit to a subform row
   alone bumps the parent `Modified_Time`) is flagged in [docs/zoho_api_notes.md](docs/zoho_api_notes.md).
   [docs/live_check.md](docs/live_check.md) shows how to check it.
