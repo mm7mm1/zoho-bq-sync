@@ -122,7 +122,7 @@ def test_removed_children_guard_matches_the_update():
 
 def test_state_keeps_what_only_a_full_or_current_run_may_change():
     stmt = norm(sql.upsert_state_sql("`p.d._sync_state`"))
-    assert "full_sync_pending = IF(@mode = 'full', NULL, T.full_sync_pending)" in stmt
+    assert "full_sync_pending = IF(@mode = 'full' AND T.full_sync_pending = @settled_reason, NULL, " in stmt
     assert "updated_at = IF(@mode = 'window', T.updated_at, @run_ts)" in stmt
     assert stmt.endswith("S.last_run_id, IF(@mode = 'window', NULL, @run_ts))")
 

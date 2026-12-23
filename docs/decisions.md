@@ -76,12 +76,17 @@ handed to another field with a similar name.
 The DDL runs before the data transaction. An unused NULLABLE column is harmless, but the DDL also
 hides that old records were never loaded: after a failed run the table and the column simply exist.
 So when a target table is new or changed, or `BACKFILL_ON_NEW_FIELDS` applies, the need for a full
-read is first written to `_sync_state.full_sync_pending`. Every run is full until one commits.
+read is first written to `_sync_state.full_sync_pending`. Every run is full until one commits. A
+full run clears only the request it started with.
 
 **Cost.** Columns only accumulate. A field renamed in Zoho shows up as a new column, and its
 history stays in the old one, so a query has to COALESCE the two. Columns created before the
 description named the field keep the old rule. A subform added to a large module triggers one full
-read, which costs a call per record.
+read, which costs a call per record. If that does not fit `ZOHO_MAX_API_CALLS_PER_RUN`, the module
+fails every run, and its ordinary edits stop too, until the cap is raised: a loud stop instead of a
+subform table that silently lacks old rows. After a target moves back to a table it used before,
+records deleted in between stay active there if the list shifts during the full read; the count
+check shows it and `sync --full` repairs it.
 
 ## 6. Soft deletes, with a guard on mass deletion
 

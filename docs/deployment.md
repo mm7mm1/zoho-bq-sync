@@ -55,7 +55,8 @@ The declarative alternative to `deploy_job.sh` is
 - `--tasks 1 --parallelism 1`. Zoho concurrency is per app, and sequential modules keep it at 1.
 - `--max-retries 1`. A retried task is safe because writes are idempotent and the checkpoint is
   transactional. It gets a new API budget, so an execution that fails twice can spend up to
-  2 x `ZOHO_MAX_API_CALLS_PER_RUN`.
+  2 x `ZOHO_MAX_API_CALLS_PER_RUN`. Before adding a subform to a large module in Zoho, raise the cap
+  above its record count: the next run reads every record (decisions.md, 5).
 - `--task-timeout 3600s`. Increase it for big initial loads, or use Bulk Read (see zoho_api_notes.md).
 - `--memory 4Gi`. A run holds every extracted record in memory until it is loaded. Measured locally
   with 50 short text fields: about 0.5 GiB for 20,000 records and 2 GiB for 100,000. Wider records need

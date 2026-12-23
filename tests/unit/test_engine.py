@@ -116,7 +116,7 @@ def test_incremental_uses_checkpoint_minus_overlap_and_upserts(env):
 def test_new_custom_field_is_added_and_loaded_without_code_change(env):
     clock, metadata, records, wh = env
     run(env)
-    # Demo step 5: an admin adds "Apostille Deadline" (Date) in Zoho and fills it on one booking.
+    # An admin adds "Apostille Deadline" (Date) in Zoho and fills it on one booking.
     metadata.fields[MODULE].append(zf("Apostille_Deadline", "date", "15", custom_field=True))
     clock.advance(60)
     rec = records.store[MODULE]["1"]
@@ -239,6 +239,11 @@ def test_two_subforms_cannot_share_a_table(env):
     orders, quotes = exc.value.report.modules
     assert orders.status == "success" and "Orders.Items and Quotes.Items" in quotes.error
     assert set(env[3].active("line_items")) == {"os1"} and "quotes" not in env[3].tables
+
+    # Alone in its run it would find no rival, and --full would soft-delete the rows of Orders.
+    with pytest.raises(SyncRunFailed, match="line_items holds the rows of Orders"):
+        run(env, settings=shared, modules=["Quotes"], full=True)
+    assert set(env[3].active("line_items")) == {"os1"}
 
     separate = replace(shared, table_name_overrides={"Items": "line_items", "Quotes.Items": "quote_items"})
     run(env, settings=separate)

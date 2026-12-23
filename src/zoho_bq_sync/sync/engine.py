@@ -453,6 +453,7 @@ class SyncEngine:
             soft_delete_missing=soft_delete_missing,
             max_delete_fraction=s.max_delete_fraction,
             new_state=new_state,
+            settled_reason=pending if mode == "full" else None,
         )
         stats = self._wh.apply_batch(batch)
         totals = stats.summary()
@@ -527,6 +528,16 @@ class SyncEngine:
                 raise ConfigError(
                     f"{owner} and {source} are both mapped to table {spec.name}; set separate names in "
                     "TABLE_NAME_OVERRIDES (the key is Module, Subform or Module.Subform)"
+                )
+        # The other module may not be part of this run, but its rows are in the table all the same.
+        tables = {spec.name for spec in (plan.parent, *plan.children)}
+        for other in self._wh.read_states():
+            shared = tables & {other.table_name, *(other.child_tables or ())}
+            if other.module != plan.module and shared:
+                raise ConfigError(
+                    f"{', '.join(sorted(shared))} holds the rows of {other.module}, and {plan.module} is mapped to it "
+                    f"too; set separate names in TABLE_NAME_OVERRIDES. If {other.module} has moved to another table, "
+                    "sync it first; if it is no longer replicated, delete its row from _sync_state"
                 )
 
     def _evolve(self, change: SchemaChange, dry_run: bool) -> None:

@@ -150,7 +150,8 @@ def cascade_child_deletions_sql(child_target: str, deleted_staging: str, parent_
 
 def upsert_state_sql(state_table: str) -> str:
     """full_sync_pending and updated_at are decided from the stored row, not from what this run read
-    at its start: a concurrent run may have set them since."""
+    at its start: a concurrent run may have set them since. A full run clears only the request it
+    started with (@settled_reason): a later one may be about a table or column it did not load."""
     return (
         f"MERGE {state_table} AS T\n"
         f"USING (SELECT @module AS module, @table_name AS table_name, @child_tables AS child_tables,\n"
@@ -164,7 +165,8 @@ def upsert_state_sql(state_table: str) -> str:
         f"    last_deleted_check = S.last_deleted_check,\n"
         f"    last_full_sync_at = COALESCE(S.last_full_sync_at, T.last_full_sync_at),\n"
         f"    last_run_id = S.last_run_id,\n"
-        f"    full_sync_pending = IF(@mode = 'full', NULL, T.full_sync_pending),\n"
+        "    full_sync_pending = IF(@mode = 'full' AND T.full_sync_pending = @settled_reason, NULL, "
+        "T.full_sync_pending),\n"
         f"    updated_at = IF(@mode = 'window', T.updated_at, @run_ts)\n"
         f"WHEN NOT MATCHED THEN\n"
         "  INSERT (module, table_name, child_tables, last_modified_time, last_deleted_check, last_full_sync_at, "

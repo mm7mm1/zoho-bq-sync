@@ -266,6 +266,7 @@ class BigQueryWarehouse:
             bigquery.ScalarQueryParameter("run_ts", "TIMESTAMP", batch.run_ts),
             bigquery.ScalarQueryParameter("module", "STRING", state.module),
             bigquery.ScalarQueryParameter("mode", "STRING", batch.mode),
+            bigquery.ScalarQueryParameter("settled_reason", "STRING", batch.settled_reason),
             bigquery.ScalarQueryParameter("table_name", "STRING", state.table_name),
             bigquery.ScalarQueryParameter("child_tables", "STRING", ",".join(state.child_tables or ())),
             bigquery.ScalarQueryParameter("checkpoint", "TIMESTAMP", state.last_modified_time),

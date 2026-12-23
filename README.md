@@ -129,7 +129,7 @@ The live BigQuery test runs the generated SQL against a temporary dataset.
 
 ## Status and honest limitations
 
-- CI runs the 191 unit tests on Python 3.11 and 3.14 and builds the Docker image on every pull request.
+- CI runs the 193 unit tests on Python 3.11 and 3.14 and builds the Docker image on every pull request.
 - Not yet verified: the live integration tests and the GCP deployment.
   Run them in your project first, following [docs/live_check.md](docs/live_check.md).
 - Leads: a converted lead drops out of the list Zoho returns by default, so its conversion is not replicated.

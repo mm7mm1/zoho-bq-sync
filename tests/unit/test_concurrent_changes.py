@@ -9,7 +9,6 @@ from zoho_bq_sync.config import SyncSettings
 from zoho_bq_sync.sync.engine import SyncEngine
 from zoho_bq_sync.zoho.metadata import ZohoModule
 
-UTC = UTC
 MODULE = "Bookings"
 TABLE, CHILD = "bookings", "bookings_items"
 FIELDS = {
@@ -26,6 +25,7 @@ class Org:
         self.metadata = FakeMetadata([ZohoModule(MODULE, generated_type="custom")], fields)
         self.records = FakeRecords(self.clock, subform_fields=["Items"], per_page=3)
         self.wh = InMemoryWarehouse()
+        self.overrides = {}
         self.save_all("v1")
 
     def save(self, rid, name):
@@ -41,7 +41,8 @@ class Org:
             metadata=self.metadata,
             records=self.records,
             warehouse=self.wh,
-            settings=SyncSettings(modules=(MODULE,)),
+            # No overlap: it would re-read a skipped record and hide that it was skipped.
+            settings=SyncSettings(modules=(MODULE,), overlap_seconds=0, table_name_overrides=self.overrides),
             clock=self.clock,
         )
 
@@ -207,3 +208,26 @@ def test_checkpoint_moves_over_the_pages_before_the_shift():
     # Nine v2 records are left; page 3 was read as 06, 07, 08, and 08 is now the eighth of them.
     assert result.checkpoint_after == datetime.fromisoformat(v2_times[7])
     assert result.checkpoint_after > before + timedelta(minutes=1)
+
+
+def test_full_run_keeps_a_full_read_requested_while_it_ran():
+    org = Org()
+    org.run()
+    org.after_page((1, lambda: org.wh.mark_full_sync_pending(MODULE, "requested meanwhile")))
+    assert org.run(full=True).mode == "full"
+    assert org.wh.states[MODULE].full_sync_pending == "requested meanwhile"
+    assert org.run().mode == "full"
+    assert org.wh.states[MODULE].full_sync_pending is None
+
+
+def test_module_moved_back_to_an_older_table_is_read_in_full():
+    org = Org({**FIELDS, MODULE: [f for f in FIELDS[MODULE] if f.api_name != "Items"]})
+    org.run()
+    org.overrides = {MODULE: "bookings_b"}
+    org.run()
+    org.save_all("v2")
+    org.run()  # these edits reach only bookings_b
+    org.overrides = {}
+    result = org.run()
+    assert (result.mode, result.mode_reason) == ("full", "target table changed from bookings_b to bookings")
+    assert {r["name"] for r in org.wh.active(TABLE).values()} == {"v2"}

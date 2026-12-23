@@ -412,12 +412,15 @@ class InMemoryWarehouse:
         updated = len([k for k in parent if k in before and parent[k] != before[k]])
         self.tables = snapshot
         stored = self.states.get(batch.module)
+        pending = stored.full_sync_pending if stored else None
+        if batch.mode == "full" and pending == batch.settled_reason:
+            pending = None
         self.states[batch.module] = replace(
             batch.new_state,
             # Both come from the stored row, as in upsert_state_sql: a replay is not a sync up to now, and
-            # only a full run settles a pending full read.
+            # a full run settles only the full read it was started for.
             updated_at=batch.run_ts if batch.mode != "window" else (stored.updated_at if stored else None),
-            full_sync_pending=stored.full_sync_pending if stored and batch.mode != "full" else None,
+            full_sync_pending=pending,
         )
         self.writes += 1
         return ApplyStats([{"statement_type": "MERGE", "inserted": inserted, "updated": updated, "deleted": 0}])
