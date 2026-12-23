@@ -9,6 +9,7 @@ gcloud builds submit --tag "$IMAGE" --project "$PROJECT_ID" .
 
 # The secret is mounted as a FILE and read inside the command handler, so rotating it
 # (new secret version) needs no code change and never appears in env dumps.
+# 4 GiB: a run holds all extracted records in memory, about 2 GiB for 100,000 records with 50 short fields.
 gcloud run jobs deploy "$JOB_NAME" \
   --project "$PROJECT_ID" \
   --region "$REGION" \
@@ -19,7 +20,7 @@ gcloud run jobs deploy "$JOB_NAME" \
   --max-retries 1 \
   --task-timeout 3600s \
   --cpu 1 \
-  --memory 1Gi \
+  --memory 4Gi \
   --args sync \
   --set-secrets "/secrets/zoho/oauth.json=${SECRET_NAME}:latest" \
   --set-env-vars "^|^ZOHO_OAUTH_JSON_FILE=/secrets/zoho/oauth.json|ZOHO_DC=${ZOHO_DC:?ZOHO_DC is not set, source .env first}|ZOHO_MODULES=Wedding_Bookings|TABLE_NAME_OVERRIDES=Booked_Services=wedding_bookings_services|GCP_PROJECT=${PROJECT_ID}|BQ_DATASET=${BQ_DATASET}|BQ_STAGING_DATASET=${BQ_STAGING_DATASET}|BQ_LOCATION=${BQ_LOCATION}|LOG_FORMAT=json|ZOHO_MAX_API_CALLS_PER_RUN=2000"

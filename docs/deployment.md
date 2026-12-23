@@ -57,6 +57,9 @@ The declarative alternative to `deploy_job.sh` is
   transactional. It gets a new API budget, so an execution that fails twice can spend up to
   2 x `ZOHO_MAX_API_CALLS_PER_RUN`.
 - `--task-timeout 3600s`. Increase it for big initial loads, or use Bulk Read (see zoho_api_notes.md).
+- `--memory 4Gi`. A run holds every extracted record in memory until it is loaded. Measured locally
+  with 50 short text fields: about 0.5 GiB for 20,000 records and 2 GiB for 100,000. Wider records need
+  more. A run that is killed for memory leaves no `module_sync_failed` line, only a failed execution.
 - Overlapping executions (a manual run during the scheduled one) are safe. Concurrent
   transactions on the same table abort one side, which is retried. Versioned MERGE prevents
   stale overwrites, and a full resync does not soft-delete rows that were written, or changed in
