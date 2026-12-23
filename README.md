@@ -108,7 +108,7 @@ python -m zoho_bq_sync sync --summary
 | `sync --dry-run` | Extracts and plans only, writes nothing to BigQuery |
 | `discover [--compare-bigquery]` | Shows the generated schema and marks columns that would be added |
 | `reconcile` | Compares the Zoho record count with active BigQuery rows (read-only) |
-| `freshness --max-age-hours 26` | Exits with code 2 if a module has no recent successful sync |
+| `freshness --max-age-hours 26` | Exits with code 2 if a module has no recent successful sync. A module listed in `ZOHO_MODULES` that never synced counts as stale, a window replay does not count as a sync. |
 
 ## Tests
 
